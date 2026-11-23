@@ -86,6 +86,8 @@ func (a *app) routes(storageMode string) http.Handler {
 	mux.HandleFunc("POST /v1/auth/refresh", a.refresh)
 	mux.HandleFunc("POST /v1/auth/logout", a.logout)
 	mux.Handle("GET /v1/account", a.auth(http.HandlerFunc(a.currentAccount)))
+	a.registerNames(mux, categories)
+	a.registerNames(mux, payers)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -94,8 +96,7 @@ func (a *app) routes(storageMode string) http.Handler {
 }
 
 func (a *app) currentAccount(w http.ResponseWriter, r *http.Request) {
-	id := r.Context().Value(identityKey{}).(string)
-	business, err := a.store.businessByID(r.Context(), id)
+	business, err := a.store.businessByID(r.Context(), workspaceID(r))
 	switch {
 	case errors.Is(err, errNotFound):
 		fail(w, http.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")

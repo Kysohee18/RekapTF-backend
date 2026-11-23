@@ -41,6 +41,10 @@ type refreshInput struct {
 
 type identityKey struct{}
 
+func workspaceID(r *http.Request) string {
+	return r.Context().Value(identityKey{}).(string)
+}
+
 func (a *app) sign(id, kind string, lifetime time.Duration) (string, error) {
 	now := time.Now()
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, authClaims{

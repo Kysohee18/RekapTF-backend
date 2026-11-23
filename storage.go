@@ -28,6 +28,10 @@ type storage interface {
 	setRefresh(context.Context, string, string) error
 	rotateRefresh(context.Context, string, string, string) (string, error)
 	revokeRefresh(context.Context, string, string) error
+	listNames(context.Context, namedKind, string, string) ([]namedRecord, error)
+	getName(context.Context, namedKind, string, string) (namedRecord, error)
+	saveName(context.Context, namedKind, string, namedRecord, bool) error
+	deleteName(context.Context, namedKind, string, string) error
 }
 
 func newID() string {
@@ -47,6 +51,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		"CREATE TABLE IF NOT EXISTS accounts (" +
 			"id text PRIMARY KEY, business text NOT NULL, email text UNIQUE NOT NULL, " +
 			"password text NOT NULL, refresh_hash text)",
+		"CREATE TABLE IF NOT EXISTS categories (" + namedRecordColumns + ")",
+		"CREATE TABLE IF NOT EXISTS payers (" + namedRecordColumns + ")",
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return err
@@ -120,6 +126,7 @@ func checkAffected(result sql.Result, err error) error {
 type memoryAccount struct {
 	account
 	refresh string
+	names   map[namedKind][]namedRecord
 }
 
 type memoryStore struct {
@@ -140,7 +147,7 @@ func (s *memoryStore) register(_ context.Context, a account, refresh string) err
 	if _, exists := s.emailIDs[a.Email]; exists {
 		return errConflict
 	}
-	s.accounts[a.ID] = &memoryAccount{account: a, refresh: refresh}
+	s.accounts[a.ID] = &memoryAccount{account: a, refresh: refresh, names: make(map[namedKind][]namedRecord)}
 	s.emailIDs[a.Email] = a.ID
 	return nil
 }
