@@ -19,7 +19,7 @@ const namedRecordSelect = "SELECT id, data->>'name', COALESCE(data->>'note', '')
 // Workspace, record ID, search and payload stay in query parameters.
 func (s postgresStore) listNames(ctx context.Context, kind namedKind, workspace, query string) ([]namedRecord, error) {
 	rows, err := s.db.QueryContext(ctx, namedRecordSelect+string(kind)+" WHERE account=$1 "+
-		"AND ($2='' OR strpos(lower(data->>'name'), lower($2))>0 OR strpos(lower(data->>'note'), lower($2))>0) "+
+		"AND ($2='' OR strpos(lower(data->>'name'), lower($2))>0) "+
 		"ORDER BY created DESC, id", workspace, query)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (s *memoryStore) listNames(_ context.Context, kind namedKind, workspace, qu
 	matching := []namedRecord{}
 	query = strings.ToLower(query)
 	for _, item := range slices.Backward(owner.names[kind]) {
-		if strings.Contains(strings.ToLower(item.Name), query) || strings.Contains(strings.ToLower(item.Note), query) {
+		if strings.Contains(strings.ToLower(item.Name), query) {
 			matching = append(matching, item)
 		}
 	}

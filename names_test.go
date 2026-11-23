@@ -47,7 +47,7 @@ func testNamedResources(t *testing.T, store storage, storageMode string) {
 				t.Fatalf("created record differs from read result: %v versus %v", created, actual)
 			}
 			assertNamedList(t, api, path+"?q=UTAMA", owner.AccessToken, []namedRecord{created})
-			assertNamedList(t, api, path+"?q=AWAL", owner.AccessToken, []namedRecord{created})
+			assertNamedList(t, api, path+"?q=AWAL", owner.AccessToken, nil)
 			assertNamedList(t, api, path+"?q=UTAMA", other.AccessToken, nil)
 			request(t, api, "GET", itemPath, other.AccessToken, nil, 404)
 			request(t, api, "PUT", itemPath, other.AccessToken, map[string]string{"name": "Milik B"}, 404)

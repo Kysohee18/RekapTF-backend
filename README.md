@@ -10,7 +10,7 @@ Jalankan API Go dari folder ini dengan `go run .`. API lokal mendengarkan di `12
 | POST | `/v1/auth/refresh` | JSON `refreshToken`. Token lama diganti setelah permintaan berhasil. |
 | POST | `/v1/auth/logout` | JSON `refreshToken`. Berhasil dengan HTTP 204. |
 | GET | `/v1/account` | `Authorization: Bearer <accessToken>`. Menampilkan nama usaha dan peran `UMKM_USER`. |
-| GET | `/v1/categories?q=` atau `/v1/payers?q=` | Daftar `items` milik akun. Kueri `q` opsional dan mencari nama serta catatan tanpa membedakan huruf besar dan kecil. |
+| GET | `/v1/categories?q=` atau `/v1/payers?q=` | Daftar `items` milik akun. Kueri `q` opsional dan mencari nama tanpa membedakan huruf besar dan kecil. |
 | POST | `/v1/categories` atau `/v1/payers` | JSON `name` dan `note` opsional. Mengembalikan data baru dengan HTTP 201. |
 | GET, PUT, DELETE | `/v1/categories/{id}` atau `/v1/payers/{id}` | Baca, ubah dengan JSON `name` dan `note` opsional, atau hapus dengan HTTP 204. |
 
