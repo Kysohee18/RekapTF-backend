@@ -14,7 +14,7 @@ Jalankan API Go dari folder ini dengan `go run .`. API lokal mendengarkan di `12
 | POST | `/v1/categories` atau `/v1/payers` | JSON `name` dan `note` opsional. Mengembalikan data baru dengan HTTP 201. |
 | GET, PUT, DELETE | `/v1/categories/{id}` atau `/v1/payers/{id}` | Baca, ubah dengan JSON `name` dan `note` opsional, atau hapus dengan HTTP 204. |
 
-Daftar, masuk, dan refresh mengembalikan `accessToken`, `refreshToken`, dan `businessName`. Keluar mencabut token refresh. Access token yang telah diterbitkan tetap berlaku hingga kedaluwarsa dalam 15 menit. Aplikasi membuang kedua token dari sesi lokal saat berhasil keluar.
+Daftar, masuk, dan refresh mengembalikan `accessToken`, `refreshToken`, dan `businessName`. Keluar di server mencabut token refresh. Access token yang telah diterbitkan tetap berlaku hingga kedaluwarsa dalam 15 menit. Android menghapus kedua token saat keluar secara lokal. Jika permintaan keluar gagal, Android melaporkan bahwa pencabutan sesi server belum terkonfirmasi.
 
 Kategori dan sumber pembayar membutuhkan `Authorization: Bearer <accessToken>` dan selalu memakai ruang data dari token. Setiap data mengembalikan `id`, `name`, dan `note`. Isi nama maksimal 120 karakter dan catatan maksimal 1000 karakter.
 
