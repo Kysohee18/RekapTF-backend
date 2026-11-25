@@ -45,6 +45,7 @@ var walletFields = []recordField{
 	{"name", "name", "text NOT NULL"},
 	{"note", "note", "text NOT NULL"},
 	{"archived", "archived", "boolean NOT NULL DEFAULT false"},
+	{"is_default", "isDefault", "boolean NOT NULL DEFAULT false"},
 }
 
 var savedRecapFields = []recordField{
@@ -110,7 +111,7 @@ func recordJSON(kind, prefix string) string {
 func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 	// The outer transaction also owns the migration advisory lock. A migration
 	// marker is committed only after every table and index is ready.
-	const version = "typed_business_records_v3"
+	const version = "typed_business_records_v4"
 	if err := execNormalization(ctx, tx, "schema", "create migration ledger",
 		"CREATE TABLE IF NOT EXISTS rekaptf_schema_migrations (version text PRIMARY KEY)"); err != nil {
 		return err
@@ -128,6 +129,31 @@ func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 	if err := execNormalization(ctx, tx, "transactions", "create date index",
 		"CREATE INDEX IF NOT EXISTS transactions_workspace_paid_date ON transactions (account, paid_date)"); err != nil {
 		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
+	return err
+}
+
+func migrateDefaultWallets(ctx context.Context, tx *sql.Tx) error {
+	const version = "wallet_default_v1"
+	var applied bool
+	if err := tx.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM rekaptf_schema_migrations WHERE version=$1)", version).Scan(&applied); err != nil || applied {
+		return err
+	}
+	for _, step := range []struct{ name, query string }{
+		{"create default index", `CREATE UNIQUE INDEX IF NOT EXISTS wallets_account_default
+			ON wallets (account) WHERE is_default`},
+		{"seed default wallets", `INSERT INTO wallets (account, id, data)
+			SELECT a.id, md5(a.id || ':wallet-default'),
+				jsonb_build_object('name','Dompet utama','note','','archived',false,'isDefault',true)
+			FROM accounts a
+			WHERE NOT EXISTS (SELECT 1 FROM wallets w WHERE w.account = a.id)
+			ON CONFLICT DO NOTHING`},
+	} {
+		if _, err := tx.ExecContext(ctx, step.query); err != nil {
+			return fmt.Errorf("default wallet: %s failed: %w", step.name, err)
+		}
 	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
 	return err
