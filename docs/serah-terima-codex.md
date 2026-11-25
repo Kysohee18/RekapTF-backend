@@ -217,3 +217,30 @@ Regresi baru: `TestDraftConfirmSelectsWallet`, `TestDefaultWalletLifecycle`,
 dan penyesuaian `TestRecapFiltersByWallet`/`TestTransactionWalletAndType`
 untuk dua kontrak rekap. Uji PostgreSQL tetap di-skip tanpa
 `REKAP_TEST_DATABASE_URL`.
+
+## 12. Uji migrasi PostgreSQL yang disiapkan (belum dijalankan)
+
+Berkas: `wallet_migration_test.go`, fungsi `TestPostgresWalletMigration`.
+
+Cakupan bila `REKAP_TEST_DATABASE_URL` diisi:
+
+1. Migrasi awal membuat skema, lalu pendaftaran akun memicu seed satu dompet
+   bawaan dengan `is_default = true`.
+2. Kolom `categories.type`, indeks `wallets_account_default`, dan trigger
+   `rekaptf_record_projection` ada setelah migrasi.
+3. Transaksi lama tanpa `walletId` mendapat dompet bawaan pada `data` dan
+   `wallet_ref`, tanpa mengubah nominal, tanggal, atau jenis.
+4. Migrasi dijalankan berulang: tetap satu dompet per akun dan ketiga penanda
+   versi (`wallet_default_v1`, `wallet_backfill_v1`,
+   `typed_business_records_v4`) hanya tercatat sekali.
+
+Eksekusi ditunda sesuai arahan pengguna. Tanpa variabel tersebut uji otomatis
+di-skip, dan hasil `go test` demo tidak berubah.
+
+Review yang masih terbuka untuk Codex:
+
+- Foreign key gabungan `(account, wallet_ref)` belum ditambahkan; perlu audit
+  baris lama setelah migrasi berjalan di database uji.
+- Dompet bawaan terarsip: API menolak arsip default tanpa pengganti, tetapi
+  indeks unik parsial tetap perlu ditinjau untuk data yang sudah terlanjur
+  memiliki dua default dari versi sebelumnya.
