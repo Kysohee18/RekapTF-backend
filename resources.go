@@ -31,6 +31,8 @@ type incomeFields struct {
 	Source     string `json:"source"`
 	CategoryID string `json:"categoryId"`
 	PayerID    string `json:"payerId"`
+	Type       string `json:"type"`
+	WalletID   string `json:"walletId"`
 }
 
 type incomeRecord struct {
@@ -67,8 +69,11 @@ type recordList struct {
 type recapResponse struct {
 	From  string            `json:"from"`
 	To    string            `json:"to"`
-	Total int64             `json:"total"`
-	Count int               `json:"count"`
+	Total   int64             `json:"total"`
+	Income  int64             `json:"income"`
+	Expense int64             `json:"expense"`
+	Net     int64             `json:"net"`
+	Count   int               `json:"count"`
 	Items []json.RawMessage `json:"items"`
 }
 
@@ -421,8 +426,16 @@ func (v *incomeFields) clean(draft bool) error {
 	v.Note = strings.TrimSpace(v.Note)
 	v.CategoryID = strings.TrimSpace(v.CategoryID)
 	v.PayerID = strings.TrimSpace(v.PayerID)
+	v.Type = strings.TrimSpace(v.Type)
+	v.WalletID = strings.TrimSpace(v.WalletID)
 	if v.Amount < 0 || (!draft && v.Amount == 0) {
-		return validationError("Nominal pemasukan harus lebih dari Rp0.")
+		return validationError("Nominal transaksi harus lebih dari Rp0.")
+	}
+	if v.Type == "" {
+		v.Type = "income"
+	}
+	if v.Type != "income" && v.Type != "expense" {
+		return validationError("Pilih jenis transaksi yang valid.")
 	}
 	if (!draft || v.PaidOn != "") && !validDate(v.PaidOn) {
 		return validationError("Isi tanggal pembayaran yang valid.")
@@ -440,7 +453,7 @@ func (v *incomeFields) clean(draft bool) error {
 }
 
 func validateLinks(s recordStore, v incomeFields) error {
-	for _, link := range []struct{ kind, id string }{{"category", v.CategoryID}, {"payer", v.PayerID}} {
+	for _, link := range []struct{ kind, id string }{{"category", v.CategoryID}, {"payer", v.PayerID}, {"wallet", v.WalletID}} {
 		if link.id == "" {
 			continue
 		}
@@ -537,16 +550,29 @@ func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
 		recordError(w, err, "Rekap gagal dimuat.")
 		return
 	}
-	var total int64
+	var income, expense int64
 	for _, item := range items {
 		var value incomeFields
-		if err := json.Unmarshal(item, &value); err != nil || value.Amount > math.MaxInt64-total {
+		if err := json.Unmarshal(item, &value); err != nil {
 			fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
 			return
 		}
-		total += value.Amount
+		if value.Type == "expense" {
+			if value.Amount > math.MaxInt64-expense {
+				fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
+				return
+			}
+			expense += value.Amount
+			continue
+		}
+		if value.Amount > math.MaxInt64-income {
+			fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
+			return
+		}
+		income += value.Amount
 	}
-	write(w, http.StatusOK, recapResponse{from, to, total, len(items), items})
+	total := income
+	write(w, http.StatusOK, recapResponse{from, to, total, income, expense, total - expense, len(items), items})
 }
 
 func validDate(value string) bool {
