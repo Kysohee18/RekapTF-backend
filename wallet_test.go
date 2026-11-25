@@ -138,8 +138,14 @@ func testTransactionWalletAndType(t *testing.T, store storage, storageMode strin
 
 	var recap recapResponse
 	decodeResponse(t, request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &recap)
-	if recap.Total != 100000 || recap.Income != 100000 || recap.Expense != 40000 || recap.Net != 60000 || recap.Count != 2 {
-		t.Fatalf("unexpected recap totals: %+v", recap)
+	if recap.Total != 100000 || recap.Count != 1 || len(recap.Items) != 1 {
+		t.Fatalf("legacy recap must keep income-only totals: %+v", recap)
+	}
+	var stats recapStatsResponse
+	decodeResponse(t, request(t, api, "GET", "/v1/recap/stats?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &stats)
+	if stats.Income != 100000 || stats.Expense != 40000 || stats.Net != 60000 || stats.Count != 2 ||
+		stats.IncomeCount != 1 || stats.ExpenseCount != 1 {
+		t.Fatalf("unexpected recap stats: %+v", stats)
 	}
 
 	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
@@ -210,15 +216,26 @@ func testRecapFiltersByWallet(t *testing.T, store storage, storageMode string) {
 	var out recapResponse
 	decodeResponse(t, request(t, api, "GET",
 		"/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, owner.AccessToken, nil, 200), &out)
-	if out.WalletID != expenseWallet.ID || out.Total != 0 || out.Income != 0 || out.Expense != 40000 ||
-		out.Net != -40000 || out.Count != 1 {
-		t.Fatalf("unexpected wallet-filtered recap: %+v", out)
+	if out.WalletID != expenseWallet.ID || out.Total != 0 || out.Count != 0 || len(out.Items) != 0 {
+		t.Fatalf("expense-only wallet must have an empty legacy recap: %+v", out)
+	}
+	var outStats recapStatsResponse
+	decodeResponse(t, request(t, api, "GET",
+		"/v1/recap/stats?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, owner.AccessToken, nil, 200), &outStats)
+	if outStats.Income != 0 || outStats.Expense != 40000 || outStats.Net != -40000 ||
+		outStats.Count != 1 || outStats.ExpenseCount != 1 {
+		t.Fatalf("unexpected wallet-filtered stats: %+v", outStats)
 	}
 
 	var all recapResponse
 	decodeResponse(t, request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &all)
-	if all.WalletID != "" || all.Count != 2 || all.Net != 60000 {
-		t.Fatalf("unfiltered recap changed: %+v", all)
+	if all.WalletID != "" || all.Count != 1 || all.Total != 100000 {
+		t.Fatalf("unfiltered legacy recap changed: %+v", all)
+	}
+	var allStats recapStatsResponse
+	decodeResponse(t, request(t, api, "GET", "/v1/recap/stats?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &allStats)
+	if allStats.Count != 2 || allStats.Net != 60000 {
+		t.Fatalf("unfiltered stats changed: %+v", allStats)
 	}
 
 	request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, other.AccessToken, nil, 404)

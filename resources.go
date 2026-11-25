@@ -69,15 +69,25 @@ type recordList struct {
 }
 
 type recapResponse struct {
-	From  string            `json:"from"`
-	To    string            `json:"to"`
-	Total   int64             `json:"total"`
-	Income  int64             `json:"income"`
-	Expense int64             `json:"expense"`
-	Net      int64             `json:"net"`
+	From     string            `json:"from"`
+	To       string            `json:"to"`
+	Total    int64             `json:"total"`
 	WalletID string            `json:"walletId,omitempty"`
-	Count   int               `json:"count"`
-	Items []json.RawMessage `json:"items"`
+	Count    int               `json:"count"`
+	Items    []json.RawMessage `json:"items"`
+}
+
+type recapStatsResponse struct {
+	From         string            `json:"from"`
+	To           string            `json:"to"`
+	Income       int64             `json:"income"`
+	Expense      int64             `json:"expense"`
+	Net          int64             `json:"net"`
+	Count        int               `json:"count"`
+	IncomeCount  int               `json:"incomeCount"`
+	ExpenseCount int               `json:"expenseCount"`
+	Items        []json.RawMessage `json:"items"`
+	WalletID     string            `json:"walletId,omitempty"`
 }
 
 func (a *app) registerResources(mux *http.ServeMux) {
@@ -127,6 +137,9 @@ func (a *app) registerResources(mux *http.ServeMux) {
 	})
 	bind("GET /v1/recap", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
 		a.recap(w, r, workspace)
+	})
+	bind("GET /v1/recap/stats", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
+		a.recapStats(w, r, workspace)
 	})
 }
 
@@ -637,46 +650,59 @@ func (a *app) confirm(w http.ResponseWriter, r *http.Request, workspace, id stri
 	write(w, status, result)
 }
 
-func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
+func (a *app) recapItems(r *http.Request, workspace string) ([]json.RawMessage, string, error) {
 	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 	if err := validRange(from, to, true); err != nil {
-		recordError(w, err, "Rekap gagal dimuat.")
-		return
+		return nil, "", err
 	}
 	walletID := strings.TrimSpace(r.URL.Query().Get("walletId"))
 	if walletID != "" {
 		if !validRecordID(walletID) {
-			fail(w, http.StatusBadRequest, "Dompet rekap tidak valid.")
-			return
+			return nil, "", validationError("Dompet rekap tidak valid.")
 		}
 		if err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
 			_, err := s.get("wallet", walletID)
 			return err
 		}); err != nil {
-			recordError(w, err, "Rekap gagal dimuat.")
-			return
+			return nil, "", err
 		}
 	}
 	items, err := a.find(r, workspace, "transaction", from, to)
 	if err != nil {
+		return nil, "", err
+	}
+	if walletID == "" {
+		return items, "", nil
+	}
+	filtered := make([]json.RawMessage, 0, len(items))
+	for _, item := range items {
+		var value incomeFields
+		if err := json.Unmarshal(item, &value); err != nil {
+			return nil, "", err
+		}
+		if value.WalletID == walletID {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, walletID, nil
+}
+
+func addAmount(total *int64, value int64) bool {
+	if value > math.MaxInt64-*total {
+		return false
+	}
+	*total += value
+	return true
+}
+
+func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
+	items, walletID, err := a.recapItems(r, workspace)
+	if err != nil {
 		recordError(w, err, "Rekap gagal dimuat.")
 		return
 	}
-	if walletID != "" {
-		filtered := items[:0]
-		for _, item := range items {
-			var value incomeFields
-			if err := json.Unmarshal(item, &value); err != nil {
-				fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
-				return
-			}
-			if value.WalletID == walletID {
-				filtered = append(filtered, item)
-			}
-		}
-		items = filtered
-	}
-	var income, expense int64
+	incomeItems := make([]json.RawMessage, 0, len(items))
+	var total int64
 	for _, item := range items {
 		var value incomeFields
 		if err := json.Unmarshal(item, &value); err != nil {
@@ -684,23 +710,52 @@ func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
 			return
 		}
 		if value.Type == "expense" {
-			if value.Amount > math.MaxInt64-expense {
-				fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
-				return
-			}
-			expense += value.Amount
 			continue
 		}
-		if value.Amount > math.MaxInt64-income {
+		if !addAmount(&total, value.Amount) {
 			fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
 			return
 		}
-		income += value.Amount
+		incomeItems = append(incomeItems, item)
 	}
-	total := income
-	write(w, http.StatusOK, recapResponse{from, to, total, income, expense, total - expense, walletID, len(items), items})
+	write(w, http.StatusOK, recapResponse{r.URL.Query().Get("from"), r.URL.Query().Get("to"), total, walletID, len(incomeItems), incomeItems})
 }
 
+func (a *app) recapStats(w http.ResponseWriter, r *http.Request, workspace string) {
+	items, walletID, err := a.recapItems(r, workspace)
+	if err != nil {
+		recordError(w, err, "Statistik rekap gagal dimuat.")
+		return
+	}
+	var income, expense int64
+	incomeCount, expenseCount := 0, 0
+	for _, item := range items {
+		var value incomeFields
+		if err := json.Unmarshal(item, &value); err != nil {
+			fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+			return
+		}
+		if value.Type == "expense" {
+			if !addAmount(&expense, value.Amount) {
+				fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+				return
+			}
+			expenseCount++
+			continue
+		}
+		if !addAmount(&income, value.Amount) {
+			fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+			return
+		}
+		incomeCount++
+	}
+	write(w, http.StatusOK, recapStatsResponse{
+		From: r.URL.Query().Get("from"), To: r.URL.Query().Get("to"),
+		Income: income, Expense: expense, Net: income - expense,
+		Count: len(items), IncomeCount: incomeCount, ExpenseCount: expenseCount,
+		Items: items, WalletID: walletID,
+	})
+}
 func validDate(value string) bool {
 	parsed, err := time.Parse(dateLayout, value)
 	return err == nil && parsed.Year() > 0 && parsed.Format(dateLayout) == value
