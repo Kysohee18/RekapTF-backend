@@ -286,11 +286,8 @@ func testDeleteWalletArchivesWhenUsed(t *testing.T, store storage, storageMode s
 		t.Fatalf("wallet flags were not preserved on rename: %+v", renamed)
 	}
 
-	decodeResponse(t, request(t, api, "PUT", "/v1/wallets/"+used.ID, owner.AccessToken,
-		map[string]any{"isDefault": true}, 200), &renamed)
-	if !renamed.IsDefault {
-		t.Fatalf("isDefault flag was not stored: %+v", renamed)
-	}
+	request(t, api, "PUT", "/v1/wallets/"+used.ID, owner.AccessToken,
+		map[string]any{"isDefault": true}, 400)
 
 	request(t, api, "DELETE", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 204)
 	request(t, api, "GET", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 404)
@@ -455,4 +452,95 @@ func TestRegistrationRollsBackOnWalletFailure(t *testing.T) {
 	if len(list.Items) != 1 || !list.Items[0].IsDefault {
 		t.Fatalf("retried registration has no default wallet: %+v", list.Items)
 	}
+}
+
+func TestWalletDefaultRules(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testWalletDefaultRules(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testWalletDefaultRules(t, testPostgres(t), "postgres") })
+}
+
+func testWalletDefaultRules(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-default-rules")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Aturan Default", "default-rules@example.test")
+
+	var seeded struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", owner.AccessToken, nil, 200), &seeded)
+	current := seeded.Items[0]
+
+	request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Arsip bawaan", "archived": true, "isDefault": true}, 400)
+	request(t, api, "PUT", "/v1/wallets/"+current.ID, owner.AccessToken,
+		map[string]any{"isDefault": false}, 400)
+	request(t, api, "PUT", "/v1/wallets/"+current.ID, owner.AccessToken,
+		map[string]any{"archived": true, "isDefault": true}, 400)
+
+	var archived walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas lama", "archived": true}, 201), &archived)
+	request(t, api, "PUT", "/v1/wallets/"+archived.ID, owner.AccessToken,
+		map[string]any{"isDefault": true}, 400)
+
+	var replacement walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas utama baru", "isDefault": true}, 201), &replacement)
+	var previous walletFixture
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+current.ID, owner.AccessToken, nil, 200), &previous)
+	if previous.IsDefault || !replacement.IsDefault {
+		t.Fatalf("default transfer did not revoke the old default: old=%+v new=%+v", previous, replacement)
+	}
+
+	request(t, api, "DELETE", "/v1/wallets/"+replacement.ID, owner.AccessToken, nil, 400)
+	request(t, api, "PUT", "/v1/wallets/"+replacement.ID, owner.AccessToken,
+		map[string]any{"archived": true}, 400)
+}
+
+
+func TestUpdateKeepsWalletAndType(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testUpdateKeepsWalletAndType(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testUpdateKeepsWalletAndType(t, testPostgres(t), "postgres") })
+}
+
+func testUpdateKeepsWalletAndType(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-update-merge")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Koreksi", "update-merge@example.test")
+
+	var seeded struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", owner.AccessToken, nil, 200), &seeded)
+	first := seeded.Items[0]
+	var second walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas kedua"}, 201), &second)
+
+	var created incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 40000, "paidOn": "2026-11-22",
+		"type": "expense", "walletId": first.ID, "note": "awal",
+	}, 201), &created)
+
+	var corrected incomeRecord
+	decodeResponse(t, request(t, api, "PUT", "/v1/transactions/"+created.ID, owner.AccessToken, map[string]any{
+		"amount": 45000, "paidOn": "2026-11-22", "note": "koreksi nominal",
+	}, 200), &corrected)
+	if corrected.Amount != 45000 || corrected.Type != "expense" || corrected.WalletID != first.ID {
+		t.Fatalf("legacy update changed wallet or type: %+v", corrected)
+	}
+
+	var moved incomeRecord
+	decodeResponse(t, request(t, api, "PUT", "/v1/transactions/"+created.ID, owner.AccessToken, map[string]any{
+		"amount": 50000, "paidOn": "2026-11-22", "type": "income", "walletId": second.ID,
+	}, 200), &moved)
+	if moved.Type != "income" || moved.WalletID != second.ID {
+		t.Fatalf("explicit wallet or type change was ignored: %+v", moved)
+	}
+	request(t, api, "PUT", "/v1/transactions/"+created.ID, owner.AccessToken, map[string]any{
+		"amount": 50000, "paidOn": "2026-11-22", "walletId": "missing-wallet",
+	}, 400)
 }

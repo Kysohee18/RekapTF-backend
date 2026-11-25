@@ -339,12 +339,24 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 			if !ok {
 				return errInvalidLink
 			}
+			if wallet.Archived && wallet.IsDefault {
+				return validationError("Dompet arsip tidak bisa menjadi dompet bawaan.")
+			}
+			if updating {
+				var old walletRecord
+				if err := json.Unmarshal(previous.data, &old); err != nil {
+					return err
+				}
+				if old.IsDefault && !wallet.IsDefault {
+					return validationError("Tetapkan dompet lain sebagai bawaan sebelum mencabut status ini.")
+				}
+			}
 			if wallet.IsDefault {
 				if err := clearOtherDefaults(s, id); err != nil {
 					return err
 				}
 			}
-			if updating && wallet.Archived {
+			if wallet.Archived && updating {
 				var old walletRecord
 				if err := json.Unmarshal(previous.data, &old); err != nil {
 					return err
@@ -381,6 +393,22 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		if err := json.Unmarshal(input, &fields); err != nil {
 			return nil, validationError("Data pemasukan tidak valid.")
 		}
+		if len(previous) > 0 {
+			var old incomeRecord
+			if err := json.Unmarshal(previous, &old); err != nil {
+				return nil, err
+			}
+			var sent map[string]json.RawMessage
+			if err := json.Unmarshal(input, &sent); err != nil {
+				return nil, validationError("Data pemasukan tidak valid.")
+			}
+			if _, ok := sent["walletId"]; !ok {
+				fields.WalletID = old.WalletID
+			}
+			if _, ok := sent["type"]; !ok {
+				fields.Type = old.Type
+			}
+		}
 		isDraft := kind == "draft"
 		value := incomeRecord{ID: id, incomeFields: fields}
 		value.Source = sourceLivin
@@ -407,6 +435,9 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		}
 		if value.WalletID == "" {
 			value.WalletID = defaultWalletID(s)
+		}
+		if !isDraft && value.WalletID == "" {
+			return nil, validationError("Pilih dompet untuk transaksi ini.")
 		}
 		if err := validateLinks(s, value.incomeFields); err != nil {
 			return nil, err
