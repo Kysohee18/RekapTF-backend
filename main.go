@@ -10,33 +10,54 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 type app struct {
-	store  storage
-	secret []byte
+	store     storage
+	secret    []byte
+	extractor receiptExtractor
+	providers bool
 }
 
 func main() {
+	demo := envOr("REKAP_DEMO_MODE", "true")
+	if demo != "true" && demo != "false" {
+		log.Fatal("REKAP_DEMO_MODE harus true atau false")
+	}
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
+		if demo == "false" && os.Getenv("PORT") != "" {
+			addr = ":" + os.Getenv("PORT")
+		}
 	}
 	host, _, err := net.SplitHostPort(addr)
-	if ip := net.ParseIP(host); err != nil || (host != "localhost" && (ip == nil || !ip.IsLoopback())) {
-		log.Fatal("API Sprint 1 hanya mendengarkan di alamat loopback")
+	if ip := net.ParseIP(host); err != nil || (demo == "true" && host != "localhost" && (ip == nil || !ip.IsLoopback())) {
+		log.Fatal("ADDR tidak valid atau mode demo tidak memakai alamat loopback")
 	}
 
 	dsn := os.Getenv("DATABASE_URL")
 	secret := os.Getenv("JWT_SECRET")
+	if demo == "false" && (dsn == "" || len(secret) < 32) {
+		log.Fatal("DATABASE_URL dan JWT_SECRET minimal 32 byte wajib di luar mode demo")
+	}
 	if (dsn != "" || secret != "") && len(secret) < 32 {
 		log.Fatal("JWT_SECRET minimal 32 byte jika menggunakan PostgreSQL atau menetapkan rahasia sendiri")
 	}
 	if secret == "" {
 		secret = newID() + newID()
+	}
+	var extractor receiptExtractor = demoExtractor{}
+	if demo == "false" {
+		provider := configuredExtractor()
+		if provider == nil {
+			log.Fatal("DEEPSEEK_API_KEY wajib dan konfigurasi Baidu harus lengkap jika dipakai")
+		}
+		extractor = provider
 	}
 
 	var store storage = newMemoryStore()
@@ -57,16 +78,16 @@ func main() {
 		storageMode = "postgres"
 	}
 
-	api := &app{store: store, secret: []byte(secret)}
+	api := &app{store: store, secret: []byte(secret), extractor: extractor, providers: demo == "false"}
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           api.routes(storageMode),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      65 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	log.Printf("API RekapTF lokal mendengarkan di %s (penyimpanan: %s)", addr, storageMode)
+	log.Printf("API RekapTF mendengarkan di %s (penyimpanan: %s, demo: %s)", addr, storageMode, demo)
 	log.Fatal(server.ListenAndServe())
 }
 
@@ -79,7 +100,11 @@ func (a *app) routes(storageMode string) http.Handler {
 			fail(w, http.StatusServiceUnavailable, "Penyimpanan sedang tidak tersedia.")
 			return
 		}
-		write(w, http.StatusOK, map[string]string{"status": "ok", "mode": "demo", "storage": storageMode})
+		mode := "demo"
+		if a.providers {
+			mode = "production"
+		}
+		write(w, http.StatusOK, map[string]string{"status": "ok", "mode": mode, "storage": storageMode})
 	})
 	mux.HandleFunc("POST /v1/auth/register", a.register)
 	mux.HandleFunc("POST /v1/auth/login", a.login)
@@ -87,8 +112,7 @@ func (a *app) routes(storageMode string) http.Handler {
 	mux.HandleFunc("POST /v1/auth/logout", a.logout)
 	mux.Handle("GET /v1/account", a.auth(http.HandlerFunc(a.currentAccount)))
 	a.googleRoutes(mux)
-	a.registerNames(mux, categories)
-	a.registerNames(mux, payers)
+	a.registerResources(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -131,4 +155,11 @@ func body(w http.ResponseWriter, r *http.Request, value any) error {
 		return errors.New("expected one JSON value")
 	}
 	return json.Unmarshal(object, value)
+}
+
+func envOr(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
 }
