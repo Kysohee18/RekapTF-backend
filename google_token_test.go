@@ -21,7 +21,7 @@ func TestVerifyGoogleTokenAcceptsValidIdentity(t *testing.T) {
 		!identity.EmailVerified || identity.Name != "Pemilik Sintetis" {
 		t.Fatalf("unexpected identity: %+v", identity)
 	}
-	if !verifier.acceptsIssuer(googleIssuer) {
+	if !verifier.acceptsIssuer(legacyGoogleIssuer) {
 		t.Fatal("issuer without scheme must be accepted")
 	}
 }

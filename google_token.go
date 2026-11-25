@@ -26,11 +26,13 @@ type googleIdentity struct {
 var errGoogleToken = errors.New("token Google tidak valid")
 
 const (
-	googleIssuer        = "accounts.google.com"
-	googleIssuerURL     = "https://accounts.google.com"
-	googleClockLeeway   = 60 * time.Second
-	googleMaxSubjectLen = 255
-	googleMaxEmailLen   = 254
+	legacyGoogleIssuer = "accounts.google.com"
+	googleIssuerURL    = "https://accounts.google.com"
+	// canonicalGoogleIssuer dipakai untuk lookup dan penyimpanan identitas.
+	canonicalGoogleIssuer = googleIssuerURL
+	googleClockLeeway     = 60 * time.Second
+	googleMaxSubjectLen   = 255
+	googleMaxEmailLen     = 254
 )
 
 // googleVerifier memvalidasi token identitas Google tanpa memanggil tokeninfo.
@@ -84,7 +86,7 @@ func (v *googleVerifier) signingKey(ctx context.Context, kid string) (*rsa.Publi
 }
 
 func (v *googleVerifier) acceptsIssuer(value string) bool {
-	return value == googleIssuer || value == googleIssuerURL
+	return value == legacyGoogleIssuer || value == googleIssuerURL
 }
 
 func (v *googleVerifier) acceptsAudience(values []string) bool {
@@ -145,7 +147,7 @@ func (v *googleVerifier) claimsIdentity(claims *googleClaims) (googleIdentity, e
 		return googleIdentity{}, errGoogleToken
 	}
 	return googleIdentity{
-		Issuer:        claims.Issuer,
+		Issuer:        canonicalGoogleIssuer,
 		Subject:       subject,
 		Email:         email,
 		EmailVerified: true,
