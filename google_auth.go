@@ -160,3 +160,67 @@ func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store goo
 	}
 	write(w, http.StatusCreated, pair)
 }
+
+type googleLinkInput struct {
+	IDToken  string `json:"idToken"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// googleLink menautkan Google ke akun lama hanya setelah kata sandi terbukti benar.
+func (a *app) googleLink(w http.ResponseWriter, r *http.Request) {
+	var input googleLinkInput
+	if err := body(w, r, &input); err != nil || strings.TrimSpace(input.IDToken) == "" || len(input.IDToken) > 8192 ||
+		len(input.Email) > 254 || len(input.Password) > 72 {
+		fail(w, http.StatusBadRequest, "Data penautan Google tidak valid.")
+		return
+	}
+	verifier, err := a.googleVerifier()
+	if err != nil {
+		googleIdentityFailure(w, err)
+		return
+	}
+	store, ok := a.googleStore()
+	if !ok {
+		fail(w, http.StatusServiceUnavailable, "Penautan Google belum tersedia. Gunakan email dan kata sandi.")
+		return
+	}
+	identity, err := verifier.verify(r.Context(), strings.TrimSpace(input.IDToken))
+	if err != nil {
+		googleIdentityFailure(w, err)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	entry, err := a.store.accountByEmail(r.Context(), email)
+	if errors.Is(err, errNotFound) {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(input.Password))
+		fail(w, http.StatusUnauthorized, "Email atau kata sandi salah.")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "Penautan gagal. Coba lagi.")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(entry.PasswordHash), []byte(input.Password)) != nil {
+		fail(w, http.StatusUnauthorized, "Email atau kata sandi salah.")
+		return
+	}
+	if entry.Email != identity.Email {
+		fail(w, http.StatusConflict, "Email Google berbeda dengan email akun RekapTF. Masuk memakai email akun itu.")
+		return
+	}
+	if err := store.linkGoogleIdentity(r.Context(), entry.ID, identity.Issuer, identity.Subject, identity.Email); err != nil {
+		if errors.Is(err, errConflict) {
+			fail(w, http.StatusConflict, "Akun ini sudah tertaut ke identitas Google lain.")
+			return
+		}
+		fail(w, http.StatusInternalServerError, "Penautan gagal. Coba lagi.")
+		return
+	}
+	pair, err := a.googleSession(r.Context(), entry)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		return
+	}
+	write(w, http.StatusOK, pair)
+}
