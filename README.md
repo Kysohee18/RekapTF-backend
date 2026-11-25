@@ -1,6 +1,6 @@
-# API RekapTF Sprint 1
+# RekapTF-backend
 
-Jalankan API Go dari folder ini dengan `go run .`. API lokal mendengarkan di `127.0.0.1:8080`. Gunakan akun dan data sintetis. Penyimpanan bawaan berada di memori dan hilang saat proses API berhenti.
+Gunakan Go 1.26.0 atau versi yang kompatibel. Jalankan API dari root repo ini dengan `go run .`. API lokal mendengarkan di `127.0.0.1:8080`. Gunakan akun dan data sintetis. Penyimpanan bawaan berada di memori dan hilang saat proses API berhenti.
 
 | Metode | Endpoint | Kebutuhan |
 |---|---|---|
