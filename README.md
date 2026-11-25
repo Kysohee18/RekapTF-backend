@@ -21,3 +21,16 @@ Kategori dan sumber pembayar membutuhkan `Authorization: Bearer <accessToken>` d
 Untuk PostgreSQL lokal, atur `DATABASE_URL` dan `JWT_SECRET` minimal 32 byte melalui lingkungan proses. Gunakan database khusus pengembangan. API tetap memakai mode demo dan alamat loopback. `ADDR` dapat memilih port atau alamat loopback lain.
 
 `go test ./...` menjalankan uji API penyimpanan memori. Atur `REKAP_TEST_DATABASE_URL` ke database PostgreSQL uji jika ingin menjalankan skenario yang sama dengan skema uji terpisah. Role PostgreSQL harus diizinkan membuat skema.
+
+## Menjalankan di Azure
+
+Gunakan image dari `Dockerfile` (multi-stage, `CGO_ENABLED=0`) pada Azure App Service
+for Containers atau Azure Container Apps. Setel variabel lingkungan berikut:
+
+- `REKAP_DEMO_MODE=false`
+- `DATABASE_URL` ke PostgreSQL dengan TLS
+- `JWT_SECRET` minimal 32 byte
+- `PORT` dibiarkan diisi platform
+
+Health check memakai `GET /health`. Port bawaan kontainer 8080; jangan mengaktifkan
+kredensial di berkas yang masuk Git.
