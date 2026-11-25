@@ -154,3 +154,42 @@ Batas yang masih terbuka:
 2. `source` draf OCR tetap `livin` untuk kompatibilitas APK, walau bukti berasal dari struk.
 3. Saran jenis pemasukan/pengeluaran dari OCR belum disimpan; pengguna tetap memilih saat konfirmasi.
 4. Migrasi PostgreSQL belum dieksekusi pada database uji.
+
+## Koreksi hasil QA
+
+### Rekap lama vs statistik
+
+- `GET /v1/recap` memakai himpunan **pemasukan saja**: `total`, `count`, dan
+  `items` konsisten satu sama lain dan kompatibel dengan APK lama.
+- `GET /v1/recap/stats` adalah kontrak terpisah: `income`, `expense`, `net`,
+  `count` gabungan, `incomeCount`, `expenseCount`, `items` gabungan, `walletId`.
+- Filter `from`, `to`, dan `walletId` dipakai bersama oleh kedua rute.
+
+### Konfirmasi draf
+
+- Konfirmasi yang sudah punya hasil tersimpan mengembalikan **200** beserta
+  transaksi yang sama (idempoten).
+- **409** hanya untuk draf berstatus `converted` yang tidak punya hasil
+  tersimpan, yaitu data lama yang tidak konsisten.
+- Urutan dompet saat konfirmasi: dompet yang dipilih pengguna, lalu dompet
+  pada draf, lalu dompet bawaan yang aktif. Dompet pilihan yang hilang atau
+  sudah diarsipkan menghasilkan 400.
+
+### Dompet bawaan
+
+- Pendaftaran email dan Google membuat satu dompet bawaan di mode demo dan
+  PostgreSQL.
+- Mengarsipkan atau menghapus dompet bawaan ditolak sampai ada dompet
+  pengganti ditetapkan; menetapkan default baru otomatis mencabut default lama.
+- Dompet arsip tetap dapat dibaca untuk riwayat.
+- Migrasi `wallet_backfill_v1` mengisi `walletId` transaksi lama dari dompet
+  bawaan tanpa mengubah ID, nominal, tanggal, atau total historis.
+
+### Label sumber dan arah uang
+
+- Draf dari struk dan nota masih dilabeli `source = "Livin’ by Mandiri"`
+  karena field lama dipakai APK. Ini label sumber yang tidak akurat, bukan
+  penanda arah uang.
+- Kontrak berikutnya perlu memisahkan `documentKind` (transfer, struk
+  penjualan, struk belanja, nota) dari `direction` (income, expense), lalu
+  memetakan `source` lama sebagai alias baca.
