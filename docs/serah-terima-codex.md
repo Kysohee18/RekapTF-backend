@@ -244,3 +244,24 @@ Review yang masih terbuka untuk Codex:
 - Dompet bawaan terarsip: API menolak arsip default tanpa pengganti, tetapi
   indeks unik parsial tetap perlu ditinjau untuk data yang sudah terlanjur
   memiliki dua default dari versi sebelumnya.
+
+## 13. Putaran QA kedua (setelah `6c7026a`)
+
+| Hash | Perbaikan |
+| --- | --- |
+| `5b1dea1` | Pendaftaran email/Google membatalkan akun bila dompet bawaan gagal dibuat, sehingga email bisa dipakai ulang |
+| `b037a6e` | Satu bawaan aktif: tolak arsip+bawaan, tolak pencabutan bawaan tanpa pengganti, tolak promosi dompet arsip, dan tolak transaksi tanpa dompet aktif |
+| `b037a6e` | PUT dari klien lama mempertahankan `walletId` dan `type` bila field tidak dikirim; pilihan eksplisit tetap divalidasi |
+| sesudahnya | Migrasi `wallet_default_v2` memulihkan dompet bawaan untuk akun yang sudah punya dompet aktif tanpa bawaan; tes PostgreSQL menyiapkan data lama sebelum migrasi pertama |
+
+Uji baru: `TestRegistrationRollsBackOnWalletFailure`, `TestWalletDefaultRules`,
+`TestUpdateKeepsWalletAndType`, dan `TestPostgresWalletMigration` yang
+diperbaiki urutannya.
+
+Belum terverifikasi:
+
+1. PostgreSQL belum dieksekusi (`REKAP_TEST_DATABASE_URL` kosong); seluruh
+   klaim migrasi masih statis.
+2. Jalur kegagalan pembuatan dompet pada pendaftaran **Google** memakai
+   kompensasi akun yang sama tetapi belum diuji dengan identitas Google nyata.
+3. Foreign key gabungan `(account, wallet_ref)` masih ditinjau, belum ditambahkan.
