@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -74,7 +75,17 @@ func memoryGoogleKey(issuer, subject string) string { return issuer + "\x00" + s
 
 func (s *memoryStore) googleIdentity(_ context.Context, issuer, subject string) (account, error) {
 	memoryGoogleIdentities.mu.Lock()
-	link, ok := memoryGoogleIdentities.links[s][memoryGoogleKey(issuer, subject)]
+	links := memoryGoogleIdentities.links[s]
+	key := memoryGoogleKey(issuer, subject)
+	link, ok := links[key]
+	if !ok && issuer == canonicalGoogleIssuer {
+		legacy := memoryGoogleKey(legacyGoogleIssuer, subject)
+		if link, ok = links[legacy]; ok {
+			// Baris lama dipindahkan ke nilai baku saat dibaca.
+			delete(links, legacy)
+			links[key] = link
+		}
+	}
 	memoryGoogleIdentities.mu.Unlock()
 	if !ok {
 		return account{}, errNotFound
@@ -160,4 +171,21 @@ func (s *memoryStore) registerGoogleAccount(_ context.Context, entry account, re
 	s.emailIDs[entry.Email] = entry.ID
 	links[key] = memoryGoogleIdentity{accountID: entry.ID, email: entry.Email}
 	return nil
+}
+
+// migrateCanonicalGoogleIssuer menyatukan bentuk issuer lama ke nilai baku.
+// Migrasi berhenti bila satu subjek sudah tercatat pada dua bentuk issuer.
+func migrateCanonicalGoogleIssuer(ctx context.Context, tx *sql.Tx) error {
+	var duplicates int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM google_identities legacy
+		JOIN google_identities current ON current.subject = legacy.subject AND current.issuer = $1
+		WHERE legacy.issuer = $2`, canonicalGoogleIssuer, legacyGoogleIssuer).Scan(&duplicates); err != nil {
+		return err
+	}
+	if duplicates > 0 {
+		return fmt.Errorf("migrasi issuer Google dihentikan: %d subjek memiliki dua bentuk issuer", duplicates)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE google_identities SET issuer = $1 WHERE issuer = $2`,
+		canonicalGoogleIssuer, legacyGoogleIssuer)
+	return err
 }
