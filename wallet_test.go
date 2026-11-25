@@ -11,7 +11,8 @@ type walletFixture struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Note     string `json:"note"`
-	Archived bool   `json:"archived"`
+	Archived  bool   `json:"archived"`
+	IsDefault bool   `json:"isDefault"`
 }
 
 func TestWalletAPI(t *testing.T) {
@@ -222,4 +223,49 @@ func testRecapFiltersByWallet(t *testing.T, store storage, storageMode string) {
 
 	request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, other.AccessToken, nil, 404)
 	request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30&walletId=missing", owner.AccessToken, nil, 400)
+}
+
+func TestDeleteWalletArchivesWhenUsed(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testDeleteWalletArchivesWhenUsed(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testDeleteWalletArchivesWhenUsed(t, testPostgres(t), "postgres") })
+}
+
+func testDeleteWalletArchivesWhenUsed(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-wallet-archive")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Arsip Dompet", "wallet-archive@example.test")
+
+	var used, empty walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas dipakai"}, 201), &used)
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas kosong"}, 201), &empty)
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 15000, "paidOn": "2026-11-16", "walletId": used.ID,
+	}, 201)
+	request(t, api, "DELETE", "/v1/wallets/"+used.ID, owner.AccessToken, nil, 204)
+
+	var archived walletFixture
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+used.ID, owner.AccessToken, nil, 200), &archived)
+	if !archived.Archived {
+		t.Fatalf("used wallet was deleted instead of archived: %+v", archived)
+	}
+	request(t, api, "GET", "/v1/transactions", owner.AccessToken, nil, 200)
+
+	var renamed walletFixture
+	decodeResponse(t, request(t, api, "PUT", "/v1/wallets/"+used.ID, owner.AccessToken,
+		map[string]any{"name": "Kas dipakai"}, 200), &renamed)
+	if !renamed.Archived || renamed.IsDefault {
+		t.Fatalf("wallet flags were not preserved on rename: %+v", renamed)
+	}
+
+	decodeResponse(t, request(t, api, "PUT", "/v1/wallets/"+used.ID, owner.AccessToken,
+		map[string]any{"isDefault": true}, 200), &renamed)
+	if !renamed.IsDefault {
+		t.Fatalf("isDefault flag was not stored: %+v", renamed)
+	}
+
+	request(t, api, "DELETE", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 204)
+	request(t, api, "GET", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 404)
 }

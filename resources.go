@@ -49,10 +49,11 @@ type namedRecord struct {
 }
 
 type walletRecord struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Note     string `json:"note"`
-	Archived bool   `json:"archived"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Note      string `json:"note"`
+	Archived  bool   `json:"archived"`
+	IsDefault bool   `json:"isDefault"`
 }
 
 type recapRecord struct {
@@ -376,6 +377,11 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		return value, validateCategoryType(s, value.incomeFields)
 	case "wallet":
 		var value walletRecord
+		if len(previous) > 0 {
+			if err := json.Unmarshal(previous, &value); err != nil {
+				return nil, err
+			}
+		}
 		if err := json.Unmarshal(input, &value); err != nil {
 			return nil, validationError("Data dompet tidak valid.")
 		}
@@ -484,6 +490,40 @@ func validateLinks(s recordStore, v incomeFields) error {
 	return nil
 }
 
+func archiveWallet(s recordStore, id string) error {
+	stored, err := s.get("wallet", id)
+	if err != nil {
+		return err
+	}
+	for _, kind := range []string{"transaction", "draft"} {
+		items, err := s.list(kind, "", "")
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			var value incomeFields
+			if err := json.Unmarshal(item, &value); err != nil {
+				return err
+			}
+			if value.WalletID != id {
+				continue
+			}
+			var wallet walletRecord
+			if err := json.Unmarshal(stored.data, &wallet); err != nil {
+				return err
+			}
+			wallet.ID = id
+			wallet.Archived = true
+			data, err := json.Marshal(wallet)
+			if err != nil {
+				return err
+			}
+			return s.update("wallet", id, data, nil)
+		}
+	}
+	return s.remove("wallet", id)
+}
+
 func validateCategoryType(s recordStore, v incomeFields) error {
 	if v.CategoryID == "" {
 		return nil
@@ -507,6 +547,9 @@ func validateCategoryType(s recordStore, v incomeFields) error {
 
 func (a *app) remove(w http.ResponseWriter, r *http.Request, workspace, kind, id string) {
 	err := a.store.records(r.Context(), workspace, true, func(s recordStore) error {
+		if kind == "wallet" {
+			return archiveWallet(s, id)
+		}
 		return s.remove(kind, id)
 	})
 	if err != nil {
