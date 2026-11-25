@@ -127,16 +127,16 @@ func (a *app) googleSignIn(w http.ResponseWriter, r *http.Request) {
 
 // googleNewAccount mendaftarkan UMKM baru; akun lama harus menautkan lewat kata sandi.
 func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store googleAccountStore, identity googleIdentity, business string) {
-	name := strings.TrimSpace(business)
-	if name == "" || utf8.RuneCountInString(name) > 120 {
-		fail(w, http.StatusBadRequest, "Isi nama usaha untuk mendaftar dengan Google.")
-		return
-	}
 	if _, err := a.store.accountByEmail(r.Context(), identity.Email); err == nil {
 		fail(w, http.StatusConflict, "Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.")
 		return
 	} else if !errors.Is(err, errNotFound) {
 		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		return
+	}
+	name := strings.TrimSpace(business)
+	if name == "" || utf8.RuneCountInString(name) > 120 {
+		fail(w, http.StatusBadRequest, "Isi nama usaha untuk mendaftar dengan Google.")
 		return
 	}
 	secret, err := bcrypt.GenerateFromPassword([]byte(newID()+newID()), bcrypt.DefaultCost)
