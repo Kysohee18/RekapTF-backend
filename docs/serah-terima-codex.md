@@ -265,3 +265,23 @@ Belum terverifikasi:
 2. Jalur kegagalan pembuatan dompet pada pendaftaran **Google** memakai
    kompensasi akun yang sama tetapi belum diuji dengan identitas Google nyata.
 3. Foreign key gabungan `(account, wallet_ref)` masih ditinjau, belum ditambahkan.
+
+## 14. Putaran QA ketiga (setelah `fd0004c`)
+
+| Hash | Perbaikan |
+| --- | --- |
+| `223275a` | Akun, refresh hash, dompet bawaan, dan identitas Google disimpan dalam satu operasi: satu transaksi PostgreSQL, satu kunci demo. Tidak ada lagi kompensasi dengan konteks request yang bisa gagal |
+| `538bdd4` | Konfirmasi draf menolak dompet kosong; transaksi manual dan konfirmasi memakai aturan dompet yang sama; pilihan eksplisit dompet arsip ditolak untuk transaksi baru/pemindahan, tetapi koreksi historis pada dompet arsip tetap diizinkan |
+| sesudahnya | Migrasi `wallet_default_v3`: mencabut bawaan yang terarsip, mempromosikan dompet aktif, membuat bawaan baru bila perlu, dan mengulang backfill transaksi yang terlewat walau `wallet_backfill_v1` sudah tercatat |
+
+Uji baru: `TestGoogleRegistrationRollsBackOnFailure` (memakai verifier fixture,
+tanpa akun Google nyata), `TestRegistrationRollsBackOnWalletFailure`,
+`TestConfirmRequiresActiveWallet`, `TestArchivedWalletSelection`, serta
+`TestPostgresWalletUpgradeWithOldMarkers` untuk jalur upgrade bertanda lama.
+
+Belum terverifikasi:
+
+1. PostgreSQL tetap ditunda; ketiga fungsi migrasi hanya diperiksa statis.
+2. Foreign key gabungan `(account, wallet_ref)` masih ditinjau.
+3. `register` dan `registerGoogleAccount` lama tetap ada untuk pengujian
+   penyimpanan; jalur HTTP pendaftaran sudah memakai operasi atomik.
