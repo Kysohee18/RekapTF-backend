@@ -45,6 +45,13 @@ type namedRecord struct {
 	Note string `json:"note"`
 }
 
+type walletRecord struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Note     string `json:"note"`
+	Archived bool   `json:"archived"`
+}
+
 type recapRecord struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -78,7 +85,7 @@ func (a *app) registerResources(mux *http.ServeMux) {
 	}
 	for _, resource := range []struct{ path, kind string }{
 		{"drafts", "draft"}, {"transactions", "transaction"}, {"categories", "category"},
-		{"payers", "payer"}, {"saved-recaps", "savedRecap"},
+		{"payers", "payer"}, {"wallets", "wallet"}, {"saved-recaps", "savedRecap"},
 	} {
 		path := "/v1/" + resource.path
 		item := path + "/{id}"
@@ -211,6 +218,12 @@ func recordMatches(kind string, data json.RawMessage, query string, matchingName
 		fields = []string{
 			strconv.FormatInt(v.Amount, 10), v.PaidOn, v.PayerName, v.Reference, v.Note, v.Source, v.Status,
 		}
+	case "wallet":
+		var v walletRecord
+		if json.Unmarshal(data, &v) != nil {
+			return false
+		}
+		fields = []string{v.Name, v.Note}
 	case "savedRecap":
 		var v recapRecord
 		if json.Unmarshal(data, &v) != nil {
@@ -351,6 +364,18 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 			return nil, err
 		}
 		return value, validateLinks(s, value.incomeFields)
+	case "wallet":
+		var value walletRecord
+		if err := json.Unmarshal(input, &value); err != nil {
+			return nil, validationError("Data dompet tidak valid.")
+		}
+		value.ID = id
+		value.Name = strings.TrimSpace(value.Name)
+		value.Note = strings.TrimSpace(value.Note)
+		if !validName(value.Name) || utf8.RuneCountInString(value.Note) > 1000 || strings.ContainsRune(value.Note, 0) {
+			return nil, validationError("Isi nama dompet (maksimal 120 karakter) dan catatan maksimal 1000 karakter.")
+		}
+		return value, nil
 	case "savedRecap":
 		var value recapRecord
 		if err := json.Unmarshal(input, &value); err != nil {
