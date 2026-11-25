@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // googleClientIDsEnv memuat daftar client ID OAuth yang diterima, dipisah koma.
@@ -64,4 +68,95 @@ func googleIdentityFailure(w http.ResponseWriter, err error) {
 	default:
 		fail(w, http.StatusInternalServerError, "Masuk dengan Google gagal. Coba lagi.")
 	}
+}
+
+type googleSignInInput struct {
+	IDToken  string `json:"idToken"`
+	Business string `json:"businessName"`
+}
+
+func (a *app) googleSession(ctx context.Context, entry account) (tokenPair, error) {
+	pair, err := a.tokens(entry.ID, entry.Business)
+	if err != nil {
+		return tokenPair{}, err
+	}
+	return pair, a.store.setRefresh(ctx, entry.ID, tokenHash(pair.RefreshToken))
+}
+
+// googleSignIn menautkan identitas Google yang sudah tersimpan, bukan email.
+func (a *app) googleSignIn(w http.ResponseWriter, r *http.Request) {
+	var input googleSignInInput
+	if err := body(w, r, &input); err != nil || strings.TrimSpace(input.IDToken) == "" || len(input.IDToken) > 8192 {
+		fail(w, http.StatusBadRequest, "Data masuk Google tidak valid.")
+		return
+	}
+	verifier, err := a.googleVerifier()
+	if err != nil {
+		googleIdentityFailure(w, err)
+		return
+	}
+	store, ok := a.googleStore()
+	if !ok {
+		fail(w, http.StatusServiceUnavailable, "Masuk dengan Google belum tersedia. Gunakan email dan kata sandi.")
+		return
+	}
+	identity, err := verifier.verify(r.Context(), strings.TrimSpace(input.IDToken))
+	if err != nil {
+		googleIdentityFailure(w, err)
+		return
+	}
+	entry, err := store.googleIdentity(r.Context(), identity.Issuer, identity.Subject)
+	switch {
+	case err == nil:
+		pair, err := a.googleSession(r.Context(), entry)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+			return
+		}
+		write(w, http.StatusOK, pair)
+	case errors.Is(err, errNotFound):
+		a.googleNewAccount(w, r, store, identity, input.Business)
+	default:
+		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+	}
+}
+
+// googleNewAccount mendaftarkan UMKM baru; akun lama harus menautkan lewat kata sandi.
+func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store googleAccountStore, identity googleIdentity, business string) {
+	name := strings.TrimSpace(business)
+	if name == "" || utf8.RuneCountInString(name) > 120 {
+		fail(w, http.StatusBadRequest, "Isi nama usaha untuk mendaftar dengan Google.")
+		return
+	}
+	if _, err := a.store.accountByEmail(r.Context(), identity.Email); err == nil {
+		fail(w, http.StatusConflict, "Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.")
+		return
+	} else if !errors.Is(err, errNotFound) {
+		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		return
+	}
+	secret, err := bcrypt.GenerateFromPassword([]byte(newID()+newID()), bcrypt.DefaultCost)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
+		return
+	}
+	entry := account{ID: newID(), Business: name, Email: identity.Email, PasswordHash: string(secret)}
+	if err := a.store.register(r.Context(), entry, ""); err != nil {
+		if errors.Is(err, errConflict) {
+			fail(w, http.StatusConflict, "Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.")
+			return
+		}
+		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
+		return
+	}
+	if err := store.linkGoogleIdentity(r.Context(), entry.ID, identity.Issuer, identity.Subject, identity.Email); err != nil {
+		fail(w, http.StatusInternalServerError, "Akun dibuat tetapi Google gagal ditautkan. Masuk dengan kata sandi lalu tautkan ulang.")
+		return
+	}
+	pair, err := a.googleSession(r.Context(), entry)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		return
+	}
+	write(w, http.StatusCreated, pair)
 }
