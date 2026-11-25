@@ -13,15 +13,29 @@ func TestPostgresWalletMigration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal("initial migration:", err)
+	// Skema dan data lama harus ada sebelum migrasi pertama, karena penanda
+	// versi membuat seed dan backfill hanya berjalan sekali.
+	for _, ddl := range legacyStorageDDL {
+		if _, err := db.ExecContext(ctx, ddl); err != nil {
+			t.Fatal("create legacy schema:", err)
+		}
 	}
-	if _, err := db.ExecContext(ctx,
-		`INSERT INTO accounts(id,business,email,password) VALUES ('shop','Toko Uji','wallet@example.test','fixture')`); err != nil {
-		t.Fatal("seed account:", err)
+	seed := []string{
+		`INSERT INTO accounts(id,business,email,password) VALUES ('shop','Toko Uji','wallet@example.test','fixture')`,
+		`INSERT INTO accounts(id,business,email,password) VALUES ('store','Toko Lama','store@example.test','fixture')`,
+		`INSERT INTO wallets(account,id,data) VALUES ('store','lama','{"id":"lama","name":"Dompet lama","note":""}')`,
+		`INSERT INTO transactions(account,id,data) VALUES ('shop','legacy','{"id":"legacy","amount":15000,"paidOn":"2026-11-01"}')`,
 	}
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal("wallet default migration:", err)
+	for _, statement := range seed {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal("seed legacy rows:", err)
+		}
+	}
+
+	for range 2 {
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal("wallet migration:", err)
+		}
 	}
 
 	var walletID string
@@ -30,18 +44,25 @@ func TestPostgresWalletMigration(t *testing.T) {
 		`SELECT id, is_default FROM wallets WHERE account='shop'`).Scan(&walletID, &isDefault); err != nil {
 		t.Fatal("default wallet was not seeded:", err)
 	}
-	if !validRecordID(walletID) {
-		t.Fatalf("seeded wallet id is not usable: %q", walletID)
+	if !validRecordID(walletID) || !isDefault {
+		t.Fatalf("seeded wallet is not usable: %q default=%v", walletID, isDefault)
 	}
-	if !isDefault {
-		t.Fatal("seeded wallet is not the default")
+
+	var storeWallet string
+	var storeDefault bool
+	if err := db.QueryRowContext(ctx,
+		`SELECT id, is_default FROM wallets WHERE account='store'`).Scan(&storeWallet, &storeDefault); err != nil {
+		t.Fatal("legacy wallet disappeared:", err)
+	}
+	if storeWallet != "lama" || !storeDefault {
+		t.Fatalf("legacy wallet without a default was not recovered: id=%q default=%v", storeWallet, storeDefault)
 	}
 
 	var columns, index, trigger bool
 	for query, target := range map[string]*bool{
-		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='categories' AND column_name='type')`:       &columns,
-		`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='wallets_account_default')`:                                 &index,
-		`SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='rekaptf_record_projection')`:                                  &trigger,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='categories' AND column_name='type')`: &columns,
+		`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='wallets_account_default')`:                           &index,
+		`SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='rekaptf_record_projection')`:                            &trigger,
 	} {
 		if err := db.QueryRowContext(ctx, query).Scan(target); err != nil {
 			t.Fatal("inspect migrated schema:", err)
@@ -49,16 +70,6 @@ func TestPostgresWalletMigration(t *testing.T) {
 	}
 	if !columns || !index || !trigger {
 		t.Fatalf("migration incomplete: type column=%v default index=%v trigger=%v", columns, index, trigger)
-	}
-
-	if _, err := db.ExecContext(ctx,
-		`INSERT INTO transactions(account,id,data) VALUES ('shop','legacy','{"id":"legacy","amount":15000,"paidOn":"2026-11-01"}')`); err != nil {
-		t.Fatal("seed legacy transaction:", err)
-	}
-	for range 2 {
-		if err := migrate(ctx, db); err != nil {
-			t.Fatal("repeated migration:", err)
-		}
 	}
 
 	var amount int64
@@ -82,7 +93,8 @@ func TestPostgresWalletMigration(t *testing.T) {
 	}
 	var versioned int
 	if err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM rekaptf_schema_migrations WHERE version IN ('wallet_default_v1','wallet_backfill_v1','typed_business_records_v4')`).Scan(&versioned); err != nil || versioned != 3 {
+		`SELECT count(*) FROM rekaptf_schema_migrations WHERE version IN
+		 ('wallet_default_v1','wallet_default_v2','wallet_backfill_v1','typed_business_records_v4')`).Scan(&versioned); err != nil || versioned != 4 {
 		t.Fatalf("migration markers missing: %d (%v)", versioned, err)
 	}
 }

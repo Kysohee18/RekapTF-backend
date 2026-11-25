@@ -177,6 +177,33 @@ func migrateWalletRefs(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
 	return err
 }
+func migrateDefaultWalletRecovery(ctx context.Context, tx *sql.Tx) error {
+	const version = "wallet_default_v2"
+	var applied bool
+	if err := tx.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM rekaptf_schema_migrations WHERE version=$1)", version).Scan(&applied); err != nil || applied {
+		return err
+	}
+	promote := `UPDATE wallets w
+		SET is_default = true, data = jsonb_set(w.data, '{isDefault}', 'true', true)
+		WHERE w.archived = false AND w.is_default = false
+		  AND NOT EXISTS (SELECT 1 FROM wallets d WHERE d.account = w.account AND d.is_default)
+		  AND w.id = (SELECT min(x.id) FROM wallets x WHERE x.account = w.account AND x.archived = false)`
+	if _, err := tx.ExecContext(ctx, promote); err != nil {
+		return fmt.Errorf("default wallet recovery: promote failed: %w", err)
+	}
+	seed := `INSERT INTO wallets (account, id, data)
+		SELECT a.id, md5(a.id || ':wallet-default-v2'),
+			jsonb_build_object('name','Dompet utama','note','','archived',false,'isDefault',true)
+		FROM accounts a
+		WHERE NOT EXISTS (SELECT 1 FROM wallets w WHERE w.account = a.id AND w.is_default)
+		ON CONFLICT DO NOTHING`
+	if _, err := tx.ExecContext(ctx, seed); err != nil {
+		return fmt.Errorf("default wallet recovery: seed failed: %w", err)
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
+	return err
+}
 func normalizeRecordTable(ctx context.Context, tx *sql.Tx, kind string) error {
 	table := recordTable(kind)
 	fields := fieldsFor(kind)

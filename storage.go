@@ -83,6 +83,9 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := migrateDefaultWallets(ctx, tx); err != nil {
 		return err
 	}
+	if err := migrateDefaultWalletRecovery(ctx, tx); err != nil {
+		return err
+	}
 	if err := migrateWalletRefs(ctx, tx); err != nil {
 		return err
 	}
