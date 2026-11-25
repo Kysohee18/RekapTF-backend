@@ -116,3 +116,24 @@ Belum dikerjakan dan tetap perlu keputusan Codex:
 2. `DELETE /v1/wallets/{id}`: arsipkan bila sudah dipakai (409), bukan hapus.
 3. Kunci asing `wallet_ref` ke `wallets` setelah semua baris terisi.
 4. `categories.type` belum dipakai untuk menolak kategori lintas jenis.
+
+## Status setelah putaran lanjutan
+
+| Perilaku | Status |
+| --- | --- |
+| `categories.type` (`income`/`expense`, bawaan `income`) | Selesai, migrasi v4 |
+| Transaksi ditolak bila jenis kategori berbeda | Selesai, 400 |
+| `GET /v1/recap?walletId=...` menyaring item dan total | Selesai, dompet akun lain 404 |
+| `DELETE /v1/wallets/{id}` | Dompet terpakai diarsipkan (`archived=true`), dompet kosong dihapus |
+| `wallets.is_default` + indeks unik parsial | Migrasi `wallet_default_v1`, satu dompet bawaan per akun |
+| Dompet bawaan otomatis untuk akun lama | Seed migrasi `wallet_default_v1` |
+| `PUT /v1/wallets/{id}` tanpa `archived`/`isDefault` | Nilai lama dipertahankan |
+
+Belum terverifikasi dan menjadi bahan QA Codex:
+
+1. Migrasi `wallet_default_v1` dan `typed_business_records_v4` hanya diuji
+   secara statis; belum dijalankan pada PostgreSQL nyata (`REKAP_TEST_DATABASE_URL` kosong).
+2. `is_default` belum dipakai untuk memilih dompet saat transaksi tanpa `walletId`.
+3. `wallet_ref` belum memakai foreign key ke `wallets`.
+4. `categories.type` lama diisi `income` lewat backfill; kategori pengeluaran
+   lama perlu ditinjau manual.
