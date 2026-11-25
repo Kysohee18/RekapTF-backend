@@ -111,7 +111,7 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 	id := newID()
 	pair, err := a.tokens(id, business)
 	if err == nil {
-		err = a.store.register(r.Context(), account{id, business, email, string(hash)}, tokenHash(pair.RefreshToken))
+		err = a.store.registerWithWallet(r.Context(), account{id, business, email, string(hash)}, tokenHash(pair.RefreshToken), walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}, "", "")
 	}
 	switch {
 	case errors.Is(err, errConflict):
@@ -119,11 +119,6 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
 	default:
-		if err := ensureDefaultWallet(r.Context(), a.store, id); err != nil {
-			_ = a.store.unregisterAccount(r.Context(), account{ID: id, Business: business, Email: email, PasswordHash: string(hash)})
-			fail(w, http.StatusInternalServerError, "Akun gagal disiapkan. Coba daftar lagi.")
-			return
-		}
 		write(w, http.StatusCreated, pair)
 	}
 }

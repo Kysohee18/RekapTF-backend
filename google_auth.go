@@ -156,17 +156,12 @@ func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store goo
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
 		return
 	}
-	if err := store.registerGoogleAccount(r.Context(), entry, tokenHash(pair.RefreshToken), identity.Issuer, identity.Subject); err != nil {
+	if err := a.store.registerWithWallet(r.Context(), entry, tokenHash(pair.RefreshToken), walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}, identity.Issuer, identity.Subject); err != nil {
 		if errors.Is(err, errConflict) {
 			failCode(w, http.StatusConflict, codeGoogleEmailTaken, "Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.")
 			return
 		}
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
-		return
-	}
-	if err := ensureDefaultWallet(r.Context(), a.store, entry.ID); err != nil {
-		_ = a.store.unregisterAccount(r.Context(), entry)
-		fail(w, http.StatusInternalServerError, "Akun gagal disiapkan. Coba daftar lagi.")
 		return
 	}
 	write(w, http.StatusCreated, pair)

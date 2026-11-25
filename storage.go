@@ -42,7 +42,7 @@ type recordStore interface {
 type storage interface {
 	health(context.Context) error
 	register(context.Context, account, string) error
-	unregisterAccount(context.Context, account) error
+	registerWithWallet(context.Context, account, string, walletRecord, string, string) error
 	accountByEmail(context.Context, string) (account, error)
 	businessByID(context.Context, string) (string, error)
 	setRefresh(context.Context, string, string) error
@@ -166,9 +166,34 @@ func (s postgresStore) register(ctx context.Context, a account, refresh string) 
 	return err
 }
 
-func (s postgresStore) unregisterAccount(ctx context.Context, a account) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM accounts WHERE id=$1 AND email=$2", a.ID, a.Email)
-	return err
+func (s postgresStore) registerWithWallet(ctx context.Context, a account, refresh string, wallet walletRecord, issuer, subject string) error {
+	if seedWalletError != nil {
+		return seedWalletError
+	}
+	data, err := json.Marshal(wallet)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts(id,business,email,password,refresh_hash)
+		VALUES($1,$2,$3,$4,$5)`, a.ID, a.Business, a.Email, a.PasswordHash, refresh); err != nil {
+		return googleConflict(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO wallets(account,id,data) VALUES($1,$2,$3)`,
+		a.ID, wallet.ID, data); err != nil {
+		return err
+	}
+	if issuer != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO google_identities(issuer,subject,account_id,email)
+			VALUES($1,$2,$3,$4)`, issuer, subject, a.ID, a.Email); err != nil {
+			return googleConflict(err)
+		}
+	}
+	return tx.Commit()
 }
 
 func (s postgresStore) accountByEmail(ctx context.Context, email string) (account, error) {
@@ -368,12 +393,47 @@ func (s *memoryStore) register(_ context.Context, a account, refresh string) err
 	return nil
 }
 
-func (s *memoryStore) unregisterAccount(_ context.Context, a account) error {
+var seedWalletError error
+
+func (s *memoryStore) registerWithWallet(_ context.Context, a account, refresh string, wallet walletRecord, issuer, subject string) error {
+	if seedWalletError != nil {
+		return seedWalletError
+	}
+	data, err := json.Marshal(wallet)
+	if err != nil {
+		return err
+	}
+	memoryGoogleIdentities.mu.Lock()
+	defer memoryGoogleIdentities.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if current, ok := s.accounts[a.ID]; ok && current.Email == a.Email {
-		delete(s.accounts, a.ID)
-		delete(s.emailIDs, a.Email)
+	if _, exists := s.emailIDs[a.Email]; exists {
+		return errConflict
+	}
+	var key string
+	if issuer != "" {
+		links := memoryGoogleIdentities.links[s]
+		if links == nil {
+			links = make(map[string]memoryGoogleIdentity)
+			memoryGoogleIdentities.links[s] = links
+		}
+		key = memoryGoogleKey(issuer, subject)
+		if _, exists := links[key]; exists {
+			return errConflict
+		}
+		for _, existing := range links {
+			if existing.accountID == a.ID {
+				return errConflict
+			}
+		}
+	}
+	records := memoryRecords{items: make(map[string]storedRecord)}
+	records.nextOrder = 1
+	records.items["wallet/"+wallet.ID] = storedRecord{data: data, order: 1}
+	s.accounts[a.ID] = &memoryAccount{a, refresh, records}
+	s.emailIDs[a.Email] = a.ID
+	if issuer != "" {
+		memoryGoogleIdentities.links[s][key] = memoryGoogleIdentity{accountID: a.ID, email: a.Email}
 	}
 	return nil
 }

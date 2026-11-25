@@ -13,12 +13,12 @@ type failingGoogleStore struct {
 	pending bool
 }
 
-func (s *failingGoogleStore) registerGoogleAccount(ctx context.Context, entry account, refresh, issuer, subject string) error {
+func (s *failingGoogleStore) registerWithWallet(ctx context.Context, entry account, refresh string, wallet walletRecord, issuer, subject string) error {
 	if s.pending {
 		s.pending = false
 		return errors.New("simulasi kegagalan penautan identitas")
 	}
-	return s.memoryStore.registerGoogleAccount(ctx, entry, refresh, issuer, subject)
+	return s.memoryStore.registerWithWallet(ctx, entry, refresh, wallet, issuer, subject)
 }
 
 func TestGoogleRegistrationRollsBackOnFailure(t *testing.T) {
