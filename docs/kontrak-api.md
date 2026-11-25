@@ -89,3 +89,30 @@ Belum dikerjakan dan tetap menunggu keputusan:
 2. Aturan hapus: arsipkan bila dompet sudah dipakai, tolak dengan 409.
 3. Satu dompet bawaan per akun beserta indeks unik parsial.
 4. Filter rekap per dompet dan penambahan `income`, `expense`, `net`.
+
+## Status lanjutan: jenis transaksi, dompet, dan angka rekap
+
+Migrasi versi `typed_business_records_v2` menambahkan kolom bertipe
+`transactions.type` (bawaan `income`), `transactions.wallet_ref`,
+`drafts.type`, `drafts.wallet_ref`, dan `categories.type`. Migrasi kini
+idempoten: kolom memakai `IF NOT EXISTS`, fungsi sinkron memakai
+`CREATE OR REPLACE`, trigger dibuat ulang, dan `CHECK` bernama agar aman
+dijalankan pada database yang sudah pernah dimigrasi.
+
+Aturan yang berlaku sekarang:
+
+1. `POST/PUT /v1/transactions` menerima `type` (`income` atau `expense`,
+   kosong berarti `income`) dan `walletId` opsional. `walletId` harus milik
+   akun yang sama; dompet akun lain menghasilkan 400.
+2. `GET /v1/recap` mengembalikan `total` (tetap jumlah pemasukan), ditambah
+   `income`, `expense`, dan `net = income - expense`; `count` dan `items`
+   tidak berubah.
+3. Draf menerima `type` dan `walletId` yang sama supaya saran pengeluaran bisa
+   disimpan sebelum konfirmasi.
+
+Belum dikerjakan dan tetap perlu keputusan Codex:
+
+1. Dompet bawaan otomatis dan indeks unik satu dompet bawaan per akun.
+2. `DELETE /v1/wallets/{id}`: arsipkan bila sudah dipakai (409), bukan hapus.
+3. Kunci asing `wallet_ref` ke `wallets` setelah semua baris terisi.
+4. `categories.type` belum dipakai untuk menolak kategori lintas jenis.
