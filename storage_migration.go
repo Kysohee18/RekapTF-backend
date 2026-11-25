@@ -159,6 +159,24 @@ func migrateDefaultWallets(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+func migrateWalletRefs(ctx context.Context, tx *sql.Tx) error {
+	const version = "wallet_backfill_v1"
+	var applied bool
+	if err := tx.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM rekaptf_schema_migrations WHERE version=$1)", version).Scan(&applied); err != nil || applied {
+		return err
+	}
+	query := `UPDATE transactions t
+		SET data = jsonb_set(t.data, '{walletId}', to_jsonb(w.id), true)
+		FROM wallets w
+		WHERE w.account = t.account AND w.is_default AND w.archived = false
+		  AND coalesce(t.data->>'walletId','') = ''`
+	if _, err := tx.ExecContext(ctx, query); err != nil {
+		return fmt.Errorf("wallet backfill failed: %w", err)
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
+	return err
+}
 func normalizeRecordTable(ctx context.Context, tx *sql.Tx, kind string) error {
 	table := recordTable(kind)
 	fields := fieldsFor(kind)
