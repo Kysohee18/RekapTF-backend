@@ -1,0 +1,150 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+type walletFixture struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Note     string `json:"note"`
+	Archived bool   `json:"archived"`
+}
+
+func TestWalletAPI(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testWalletAPI(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testWalletAPI(t, testPostgres(t), "postgres") })
+}
+
+func testWalletAPI(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-wallet-test-only")}
+	api := a.routes(storageMode)
+	alice := registerFixture(t, api, "Usaha Dompet A", "wallet-a@example.test")
+	bob := registerFixture(t, api, "Usaha Dompet B", "wallet-b@example.test")
+
+	var created walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", alice.AccessToken, map[string]any{
+		"name": "Dompet usaha", "note": "Kas toko",
+	}, 201), &created)
+	if created.ID == "" || created.Name != "Dompet usaha" || created.Archived {
+		t.Fatalf("unexpected created wallet: %+v", created)
+	}
+
+	var list struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", alice.AccessToken, nil, 200), &list)
+	if len(list.Items) != 1 || list.Items[0].ID != created.ID {
+		t.Fatalf("expected one wallet for the owner, got %+v", list.Items)
+	}
+
+	var fetched walletFixture
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+created.ID, alice.AccessToken, nil, 200), &fetched)
+	if fetched.Note != "Kas toko" {
+		t.Fatalf("wallet note was not stored: %+v", fetched)
+	}
+
+	var archived walletFixture
+	decodeResponse(t, request(t, api, "PUT", "/v1/wallets/"+created.ID, alice.AccessToken, map[string]any{
+		"name": "Dompet usaha", "note": "Kas toko", "archived": true,
+	}, 200), &archived)
+	if !archived.Archived {
+		t.Fatalf("archived flag was not stored: %+v", archived)
+	}
+
+	var other struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", bob.AccessToken, nil, 200), &other)
+	if len(other.Items) != 0 {
+		t.Fatalf("another account saw wallets: %+v", other.Items)
+	}
+	request(t, api, "GET", "/v1/wallets/"+created.ID, bob.AccessToken, nil, 404)
+	request(t, api, "PUT", "/v1/wallets/"+created.ID, bob.AccessToken, map[string]any{"name": "Milik B"}, 404)
+	request(t, api, "DELETE", "/v1/wallets/"+created.ID, bob.AccessToken, nil, 404)
+
+	request(t, api, "POST", "/v1/wallets", alice.AccessToken, map[string]any{"name": "  "}, 400)
+	request(t, api, "POST", "/v1/wallets", alice.AccessToken, map[string]any{
+		"name": "Dompet panjang", "note": strings.Repeat("a", 1001),
+	}, 400)
+
+	request(t, api, "DELETE", "/v1/wallets/"+created.ID, alice.AccessToken, nil, 204)
+	request(t, api, "GET", "/v1/wallets/"+created.ID, alice.AccessToken, nil, 404)
+}
+
+func TestWalletSearch(t *testing.T) {
+	a := &app{store: newMemoryStore(), secret: []byte("fixture-secret-for-wallet-search")}
+	api := a.routes("memory")
+	owner := registerFixture(t, api, "Usaha Cari", "wallet-search@example.test")
+	request(t, api, "POST", "/v1/wallets", owner.AccessToken, map[string]any{"name": "Kas harian", "note": "belanja"}, 201)
+	request(t, api, "POST", "/v1/wallets", owner.AccessToken, map[string]any{"name": "Tabungan", "note": ""}, 201)
+
+	var result struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets?q=kas", owner.AccessToken, nil, 200), &result)
+	if len(result.Items) != 1 || result.Items[0].Name != "Kas harian" {
+		t.Fatalf("unexpected search result: %+v", result.Items)
+	}
+	var byNote struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets?q=belanja", owner.AccessToken, nil, 200), &byNote)
+	if len(byNote.Items) != 1 {
+		t.Fatalf("wallet note was not searched: %+v", byNote.Items)
+	}
+	_ = http.StatusOK
+	raw, err := json.Marshal(walletFixture{})
+	if err != nil || len(raw) == 0 {
+		t.Fatal("wallet JSON shape must be encodable")
+	}
+}
+
+func TestTransactionWalletAndType(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testTransactionWalletAndType(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testTransactionWalletAndType(t, testPostgres(t), "postgres") })
+}
+
+func testTransactionWalletAndType(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-transaction-wallet")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Transaksi", "wallet-transaction@example.test")
+
+	var wallet walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas toko"}, 201), &wallet)
+
+	var income incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 100000, "paidOn": "2026-11-10", "walletId": wallet.ID,
+	}, 201), &income)
+	if income.Type != "income" || income.WalletID != wallet.ID {
+		t.Fatalf("income did not default to a wallet-bound type: %+v", income)
+	}
+
+	var expense incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 40000, "paidOn": "2026-11-11", "type": "expense", "walletId": wallet.ID,
+	}, 201), &expense)
+	if expense.Type != "expense" || expense.WalletID != wallet.ID {
+		t.Fatalf("expense type or wallet was not stored: %+v", expense)
+	}
+
+	var recap recapResponse
+	decodeResponse(t, request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &recap)
+	if recap.Total != 100000 || recap.Income != 100000 || recap.Expense != 40000 || recap.Net != 60000 || recap.Count != 2 {
+		t.Fatalf("unexpected recap totals: %+v", recap)
+	}
+
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"amount": 1000, "paidOn": "2026-11-12", "type": "transfer",
+	}, 400)
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"amount": 1000, "paidOn": "2026-11-12", "walletId": "missing-wallet",
+	}, 400)
+}

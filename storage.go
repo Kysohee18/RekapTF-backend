@@ -90,6 +90,7 @@ var legacyStorageDDL = []string{
 	`CREATE TABLE IF NOT EXISTS categories (` + recordColumns + `)`,
 	`CREATE TABLE IF NOT EXISTS payers (` + recordColumns + `)`,
 	`CREATE TABLE IF NOT EXISTS saved_recaps (` + recordColumns + `)`,
+	`CREATE TABLE IF NOT EXISTS wallets (` + recordColumns + `)`,
 	`CREATE TABLE IF NOT EXISTS drafts (` + recordColumns + `,
 			confirmation jsonb,
 			category_id text GENERATED ALWAYS AS (
@@ -128,6 +129,8 @@ func recordTable(kind string) string {
 		return "categories"
 	case "payer":
 		return "payers"
+	case "wallet":
+		return "wallets"
 	case "savedRecap":
 		return "saved_recaps"
 	case "draft":
