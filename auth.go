@@ -119,6 +119,10 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
 	default:
+		if err := ensureDefaultWallet(r.Context(), a.store, id); err != nil {
+			fail(w, http.StatusInternalServerError, "Akun gagal disiapkan.")
+			return
+		}
 		write(w, http.StatusCreated, pair)
 	}
 }

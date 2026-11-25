@@ -164,6 +164,10 @@ func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store goo
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
 		return
 	}
+	if err := ensureDefaultWallet(r.Context(), a.store, entry.ID); err != nil {
+		fail(w, http.StatusInternalServerError, "Akun gagal disiapkan.")
+		return
+	}
 	write(w, http.StatusCreated, pair)
 }
 

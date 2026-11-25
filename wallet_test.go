@@ -27,6 +27,14 @@ func testWalletAPI(t *testing.T, store storage, storageMode string) {
 	alice := registerFixture(t, api, "Usaha Dompet A", "wallet-a@example.test")
 	bob := registerFixture(t, api, "Usaha Dompet B", "wallet-b@example.test")
 
+	var seeded struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", alice.AccessToken, nil, 200), &seeded)
+	if len(seeded.Items) != 1 || !seeded.Items[0].IsDefault {
+		t.Fatalf("registration must seed one default wallet: %+v", seeded.Items)
+	}
+
 	var created walletFixture
 	decodeResponse(t, request(t, api, "POST", "/v1/wallets", alice.AccessToken, map[string]any{
 		"name": "Dompet usaha", "note": "Kas toko",
@@ -39,8 +47,8 @@ func testWalletAPI(t *testing.T, store storage, storageMode string) {
 		Items []walletFixture `json:"items"`
 	}
 	decodeResponse(t, request(t, api, "GET", "/v1/wallets", alice.AccessToken, nil, 200), &list)
-	if len(list.Items) != 1 || list.Items[0].ID != created.ID {
-		t.Fatalf("expected one wallet for the owner, got %+v", list.Items)
+	if len(list.Items) != 2 {
+		t.Fatalf("expected the seeded wallet and the new one, got %+v", list.Items)
 	}
 
 	var fetched walletFixture
@@ -61,8 +69,8 @@ func testWalletAPI(t *testing.T, store storage, storageMode string) {
 		Items []walletFixture `json:"items"`
 	}
 	decodeResponse(t, request(t, api, "GET", "/v1/wallets", bob.AccessToken, nil, 200), &other)
-	if len(other.Items) != 0 {
-		t.Fatalf("another account saw wallets: %+v", other.Items)
+	if len(other.Items) != 1 || other.Items[0].ID == created.ID {
+		t.Fatalf("another account saw the wrong wallets: %+v", other.Items)
 	}
 	request(t, api, "GET", "/v1/wallets/"+created.ID, bob.AccessToken, nil, 404)
 	request(t, api, "PUT", "/v1/wallets/"+created.ID, bob.AccessToken, map[string]any{"name": "Milik B"}, 404)
@@ -298,9 +306,15 @@ func testTransactionUsesDefaultWallet(t *testing.T, store storage, storageMode s
 	api := a.routes(storageMode)
 	owner := registerFixture(t, api, "Usaha Dompet Bawaan", "default-wallet@example.test")
 
-	var first, second walletFixture
-	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
-		map[string]any{"name": "Kas harian", "isDefault": true}, 201), &first)
+	var seeded struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", owner.AccessToken, nil, 200), &seeded)
+	if len(seeded.Items) != 1 || !seeded.Items[0].IsDefault {
+		t.Fatalf("registration did not seed a default wallet: %+v", seeded.Items)
+	}
+	first := seeded.Items[0]
+	var second walletFixture
 	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
 		map[string]any{"name": "Kas cadangan"}, 201), &second)
 
@@ -318,4 +332,61 @@ func testTransactionUsesDefaultWallet(t *testing.T, store storage, storageMode s
 	if recap.Count != 1 || recap.Total != 30000 {
 		t.Fatalf("default wallet recap mismatch: %+v", recap)
 	}
+}
+
+func TestDraftConfirmSelectsWallet(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testDraftConfirmSelectsWallet(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testDraftConfirmSelectsWallet(t, testPostgres(t), "postgres") })
+}
+
+func testDraftConfirmSelectsWallet(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-confirm-wallet"), extractor: demoExtractor{}}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Konfirmasi", "confirm-wallet@example.test")
+
+	var wallet, archived walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas belanja"}, 201), &wallet)
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas lama"}, 201), &archived)
+
+	var draft incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/extract-text", owner.AccessToken,
+		map[string]string{"text": supportedOCRText}, 201), &draft)
+
+	var confirmed incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/"+draft.ID+"/confirm", owner.AccessToken, map[string]any{
+		"amount": 125000, "paidOn": "2026-11-18", "walletId": wallet.ID,
+	}, 201), &confirmed)
+	if confirmed.WalletID != wallet.ID {
+		t.Fatalf("confirmation ignored the chosen wallet: %+v", confirmed)
+	}
+	var replay incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/"+draft.ID+"/confirm", owner.AccessToken, map[string]any{
+		"amount": 125000, "paidOn": "2026-11-18", "walletId": wallet.ID,
+	}, 200), &replay)
+	if replay.ID != confirmed.ID {
+		t.Fatalf("replayed confirmation returned another transaction: %+v", replay)
+	}
+
+	request(t, api, "DELETE", "/v1/wallets/"+archived.ID, owner.AccessToken, nil, 204)
+
+	var secondDraft incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/extract-text", owner.AccessToken,
+		map[string]string{"text": supportedOCRText}, 201), &secondDraft)
+	var fallback incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/"+secondDraft.ID+"/confirm", owner.AccessToken, map[string]any{
+		"amount": 125000, "paidOn": "2026-11-19",
+	}, 201), &fallback)
+	if fallback.WalletID == "" || fallback.WalletID == archived.ID {
+		t.Fatalf("draft confirmation did not fall back to the active wallet: %+v", fallback)
+	}
+
+	var thirdDraft incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/drafts/extract-text", owner.AccessToken,
+		map[string]string{"text": supportedOCRText}, 201), &thirdDraft)
+	request(t, api, "POST", "/v1/drafts/"+thirdDraft.ID+"/confirm", owner.AccessToken, map[string]any{
+		"amount": 125000, "paidOn": "2026-11-20", "walletId": "missing-wallet",
+	}, 400)
 }

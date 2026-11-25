@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -506,6 +507,59 @@ func validateLinks(s recordStore, v incomeFields) error {
 	return nil
 }
 
+func walletByID(s recordStore, id string) (walletRecord, bool) {
+	if !validRecordID(id) {
+		return walletRecord{}, false
+	}
+	stored, err := s.get("wallet", id)
+	if err != nil {
+		return walletRecord{}, false
+	}
+	var wallet walletRecord
+	if err := json.Unmarshal(stored.data, &wallet); err != nil {
+		return walletRecord{}, false
+	}
+	wallet.ID = id
+	return wallet, true
+}
+
+func resolveWalletID(s recordStore, chosen, fromDraft string) (string, error) {
+	if chosen != "" {
+		wallet, ok := walletByID(s, chosen)
+		if !ok {
+			return "", errInvalidLink
+		}
+		if wallet.Archived {
+			return "", validationError("Dompet yang dipilih sudah diarsipkan.")
+		}
+		return wallet.ID, nil
+	}
+	if fromDraft != "" {
+		if wallet, ok := walletByID(s, fromDraft); ok && !wallet.Archived {
+			return wallet.ID, nil
+		}
+	}
+	return defaultWalletID(s), nil
+}
+
+func ensureDefaultWallet(ctx context.Context, store storage, workspace string) error {
+	return store.records(ctx, workspace, true, func(s recordStore) error {
+		items, err := s.list("wallet", "", "")
+		if err != nil {
+			return err
+		}
+		if len(items) > 0 {
+			return nil
+		}
+		wallet := walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}
+		data, err := json.Marshal(wallet)
+		if err != nil {
+			return err
+		}
+		return s.insert("wallet", wallet.ID, data, "")
+	})
+}
+
 func defaultWalletID(s recordStore) string {
 	items, err := s.list("wallet", "", "")
 	if err != nil {
@@ -624,7 +678,15 @@ func (a *app) confirm(w http.ResponseWriter, r *http.Request, workspace, id stri
 		if err := fields.clean(false); err != nil {
 			return err
 		}
+		walletID, err := resolveWalletID(s, fields.WalletID, draft.WalletID)
+		if err != nil {
+			return err
+		}
+		fields.WalletID = walletID
 		if err := validateLinks(s, fields); err != nil {
+			return err
+		}
+		if err := validateCategoryType(s, fields); err != nil {
 			return err
 		}
 		transaction := incomeRecord{ID: newID(), incomeFields: fields}
