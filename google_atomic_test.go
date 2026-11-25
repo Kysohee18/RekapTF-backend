@@ -68,3 +68,27 @@ func TestGoogleRegistrationRejectsDuplicateIdentityWithoutSecondAccount(t *testi
 		"idToken": token, "businessName": "Usaha Ketiga",
 	}, http.StatusOK)
 }
+
+func TestGoogleRegistrationAtomicOnPostgres(t *testing.T) {
+	store := testPostgres(t)
+	ctx := context.Background()
+	first := account{ID: newID(), Business: "Usaha A", Email: "a-" + newID() + "@example.test", PasswordHash: "x"}
+	if err := store.registerGoogleAccount(ctx, first, "refresh", canonicalGoogleIssuer, "shared-subject"); err != nil {
+		t.Fatal("register first account:", err)
+	}
+	second := account{ID: newID(), Business: "Usaha B", Email: "b-" + newID() + "@example.test", PasswordHash: "x"}
+	if err := store.registerGoogleAccount(ctx, second, "refresh", canonicalGoogleIssuer, "shared-subject"); !errors.Is(err, errConflict) {
+		t.Fatalf("identitas bentrok harus ditolak, dapat %v", err)
+	}
+	if _, err := store.accountByEmail(ctx, second.Email); !errors.Is(err, errNotFound) {
+		t.Fatal("akun kedua tidak boleh tersimpan saat identitas bentrok")
+	}
+
+	duplicate := account{ID: newID(), Business: "Usaha C", Email: first.Email, PasswordHash: "x"}
+	if err := store.registerGoogleAccount(ctx, duplicate, "refresh", canonicalGoogleIssuer, "other-subject"); !errors.Is(err, errConflict) {
+		t.Fatalf("email ganda harus ditolak, dapat %v", err)
+	}
+	if _, err := store.googleIdentity(ctx, canonicalGoogleIssuer, "other-subject"); !errors.Is(err, errNotFound) {
+		t.Fatal("identitas tidak boleh tersimpan saat email bentrok")
+	}
+}
