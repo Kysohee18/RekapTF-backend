@@ -31,6 +31,8 @@ var incomeColumns = []recordField{
 	{"source", "source", "text NOT NULL"},
 	{"category_ref", "categoryId", "text"},
 	{"payer_ref", "payerId", "text"},
+	{"type", "type", "text NOT NULL DEFAULT 'income'"},
+	{"wallet_ref", "walletId", "text"},
 }
 
 var walletFields = []recordField{
@@ -72,6 +74,8 @@ func (f recordField) fromJSON(payload string) string {
 		return "nullif(" + extracted + ",'')::date"
 	case strings.HasPrefix(f.ddl, "boolean"):
 		return "coalesce(" + extracted + ",'false')::boolean"
+	case strings.HasPrefix(f.ddl, "text NOT NULL DEFAULT "):
+		return "coalesce(" + extracted + "," + strings.TrimPrefix(f.ddl, "text NOT NULL DEFAULT ") + ")"
 	case f.ddl == "text":
 		return "nullif(" + extracted + ",'')"
 	default:
@@ -98,7 +102,7 @@ func recordJSON(kind, prefix string) string {
 func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 	// The outer transaction also owns the migration advisory lock. A migration
 	// marker is committed only after every table and index is ready.
-	const version = "typed_business_records_v1"
+	const version = "typed_business_records_v2"
 	if err := execNormalization(ctx, tx, "schema", "create migration ledger",
 		"CREATE TABLE IF NOT EXISTS rekaptf_schema_migrations (version text PRIMARY KEY)"); err != nil {
 		return err
@@ -114,10 +118,10 @@ func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	if err := execNormalization(ctx, tx, "transactions", "create date index",
-		"CREATE INDEX transactions_workspace_paid_date ON transactions (account, paid_date)"); err != nil {
+		"CREATE INDEX IF NOT EXISTS transactions_workspace_paid_date ON transactions (account, paid_date)"); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1)", version)
+	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
 	return err
 }
 
@@ -129,7 +133,7 @@ func normalizeRecordTable(ctx context.Context, tx *sql.Tx, kind string) error {
 	required := make([]string, 0, len(fields)+1)
 	legacy := make([]string, 0, len(fields))
 	for _, field := range fields {
-		add = append(add, "ADD COLUMN "+field.column+" "+strings.TrimSuffix(field.ddl, " NOT NULL"))
+		add = append(add, "ADD COLUMN IF NOT EXISTS "+field.column+" "+strings.TrimSuffix(field.ddl, " NOT NULL"))
 		backfill = append(backfill, field.column+"="+field.fromJSON("data"))
 		if strings.HasSuffix(field.ddl, " NOT NULL") {
 			required = append(required, "ALTER COLUMN "+field.column+" SET NOT NULL")
@@ -138,21 +142,22 @@ func normalizeRecordTable(ctx context.Context, tx *sql.Tx, kind string) error {
 	}
 	switch kind {
 	case "draft":
-		required = append(required, "ADD CHECK (amount >= 0 AND status IN ('draft','converted'))")
+		required = append(required, "DROP CONSTRAINT IF EXISTS drafts_typed_check, ADD CONSTRAINT drafts_typed_check CHECK (amount >= 0 AND status IN ('draft','converted'))")
 	case "transaction":
-		required = append(required, "ADD CHECK (amount > 0 AND paid_date IS NOT NULL)")
+		required = append(required, "DROP CONSTRAINT IF EXISTS transactions_typed_check, ADD CONSTRAINT transactions_typed_check CHECK (amount > 0 AND paid_date IS NOT NULL AND type IN ('income','expense'))")
 	case "savedRecap":
-		required = append(required, "ADD CHECK (period IN ('day','week','month','custom') AND from_date <= to_date)")
+		required = append(required, "DROP CONSTRAINT IF EXISTS saved_recaps_typed_check, ADD CONSTRAINT saved_recaps_typed_check CHECK (period IN ('day','week','month','custom') AND from_date <= to_date)")
 	}
 	function := "rekaptf_sync_" + table
 	for _, step := range []struct{ name, query string }{
 		{"add typed columns", "ALTER TABLE " + table + " " + strings.Join(add, ",")},
 		{"backfill typed columns", "UPDATE " + table + " SET " + strings.Join(backfill, ",")},
 		{"enforce typed columns", "ALTER TABLE " + table + " " + strings.Join(required, ",")},
-		{"create compatibility function", "CREATE FUNCTION " + function + "() RETURNS trigger LANGUAGE plpgsql AS $$" +
+		{"create compatibility function", "CREATE OR REPLACE FUNCTION " + function + "() RETURNS trigger LANGUAGE plpgsql AS $$" +
 			" BEGIN IF NEW.data IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.data IS DISTINCT FROM OLD.data) THEN " +
 			strings.Join(legacy, " ") + " END IF; NEW.data := " + recordJSON(kind, "NEW.") +
 			"; RETURN NEW; END; $$"},
+		{"drop compatibility trigger", "DROP TRIGGER IF EXISTS rekaptf_record_projection ON " + table},
 		{"enable compatibility trigger", "CREATE TRIGGER rekaptf_record_projection BEFORE INSERT OR UPDATE ON " +
 			table + " FOR EACH ROW EXECUTE FUNCTION " + function + "()"},
 	} {
