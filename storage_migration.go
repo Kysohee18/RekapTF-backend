@@ -204,6 +204,42 @@ func migrateDefaultWalletRecovery(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
 	return err
 }
+func migrateWalletRecoveryV3(ctx context.Context, tx *sql.Tx) error {
+	const version = "wallet_default_v3"
+	var applied bool
+	if err := tx.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM rekaptf_schema_migrations WHERE version=$1)", version).Scan(&applied); err != nil || applied {
+		return err
+	}
+	steps := []struct{ name, query string }{
+		{"clear archived default", `UPDATE wallets
+			SET is_default = false, data = jsonb_set(data, '{isDefault}', 'false', true)
+			WHERE archived = true AND is_default = true`},
+		{"promote active default", `UPDATE wallets w
+			SET is_default = true, data = jsonb_set(w.data, '{isDefault}', 'true', true)
+			WHERE w.archived = false AND w.is_default = false
+			  AND NOT EXISTS (SELECT 1 FROM wallets d WHERE d.account = w.account AND d.is_default)
+			  AND w.id = (SELECT min(x.id) FROM wallets x WHERE x.account = w.account AND x.archived = false)`},
+		{"seed missing default", `INSERT INTO wallets (account, id, data)
+			SELECT a.id, md5(a.id || ':wallet-default-v3'),
+				jsonb_build_object('name','Dompet utama','note','','archived',false,'isDefault',true)
+			FROM accounts a
+			WHERE NOT EXISTS (SELECT 1 FROM wallets w WHERE w.account = a.id AND w.is_default)
+			ON CONFLICT DO NOTHING`},
+		{"backfill late transactions", `UPDATE transactions t
+			SET data = jsonb_set(t.data, '{walletId}', to_jsonb(w.id), true)
+			FROM wallets w
+			WHERE w.account = t.account AND w.is_default AND w.archived = false
+			  AND coalesce(t.data->>'walletId','') = ''`},
+	}
+	for _, step := range steps {
+		if _, err := tx.ExecContext(ctx, step.query); err != nil {
+			return fmt.Errorf("wallet recovery: %s failed: %w", step.name, err)
+		}
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO rekaptf_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING", version)
+	return err
+}
 func normalizeRecordTable(ctx context.Context, tx *sql.Tx, kind string) error {
 	table := recordTable(kind)
 	fields := fieldsFor(kind)
