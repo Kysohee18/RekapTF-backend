@@ -120,7 +120,8 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
 	default:
 		if err := ensureDefaultWallet(r.Context(), a.store, id); err != nil {
-			fail(w, http.StatusInternalServerError, "Akun gagal disiapkan.")
+			_ = a.store.unregisterAccount(r.Context(), account{ID: id, Business: business, Email: email, PasswordHash: string(hash)})
+			fail(w, http.StatusInternalServerError, "Akun gagal disiapkan. Coba daftar lagi.")
 			return
 		}
 		write(w, http.StatusCreated, pair)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -431,5 +432,27 @@ func testDefaultWalletLifecycle(t *testing.T, store storage, storageMode string)
 	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+old.ID, owner.AccessToken, nil, 200), &archived)
 	if !archived.Archived {
 		t.Fatalf("archived wallet is not readable as archived: %+v", archived)
+	}
+}
+
+func TestRegistrationRollsBackOnWalletFailure(t *testing.T) {
+	a := &app{store: newMemoryStore(), secret: []byte("fixture-secret-for-registration-rollback")}
+	api := a.routes("memory")
+	const email = "rollback@example.test"
+	seedWalletError = errors.New("wallet seed failure")
+	request(t, api, "POST", "/v1/auth/register", "", map[string]string{
+		"businessName": "Usaha Gagal", "email": email, "password": "fixture-123",
+	}, 500)
+	seedWalletError = nil
+	pair := registerFixture(t, api, "Usaha Ulang", email)
+	if pair.AccessToken == "" {
+		t.Fatal("registration could not be retried after wallet failure")
+	}
+	var list struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", pair.AccessToken, nil, 200), &list)
+	if len(list.Items) != 1 || !list.Items[0].IsDefault {
+		t.Fatalf("retried registration has no default wallet: %+v", list.Items)
 	}
 }

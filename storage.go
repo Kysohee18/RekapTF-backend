@@ -42,6 +42,7 @@ type recordStore interface {
 type storage interface {
 	health(context.Context) error
 	register(context.Context, account, string) error
+	unregisterAccount(context.Context, account) error
 	accountByEmail(context.Context, string) (account, error)
 	businessByID(context.Context, string) (string, error)
 	setRefresh(context.Context, string, string) error
@@ -159,6 +160,11 @@ func (s postgresStore) register(ctx context.Context, a account, refresh string) 
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errConflict
 	}
+	return err
+}
+
+func (s postgresStore) unregisterAccount(ctx context.Context, a account) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM accounts WHERE id=$1 AND email=$2", a.ID, a.Email)
 	return err
 }
 
@@ -356,6 +362,16 @@ func (s *memoryStore) register(_ context.Context, a account, refresh string) err
 	}
 	s.accounts[a.ID] = &memoryAccount{a, refresh, memoryRecords{items: make(map[string]storedRecord)}}
 	s.emailIDs[a.Email] = a.ID
+	return nil
+}
+
+func (s *memoryStore) unregisterAccount(_ context.Context, a account) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current, ok := s.accounts[a.ID]; ok && current.Email == a.Email {
+		delete(s.accounts, a.ID)
+		delete(s.emailIDs, a.Email)
+	}
 	return nil
 }
 

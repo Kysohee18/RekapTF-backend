@@ -562,7 +562,12 @@ func resolveWalletID(s recordStore, chosen, fromDraft string) (string, error) {
 	return defaultWalletID(s), nil
 }
 
+var seedWalletError error
+
 func ensureDefaultWallet(ctx context.Context, store storage, workspace string) error {
+	if seedWalletError != nil {
+		return seedWalletError
+	}
 	return store.records(ctx, workspace, true, func(s recordStore) error {
 		items, err := s.list("wallet", "", "")
 		if err != nil {
