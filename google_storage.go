@@ -14,6 +14,34 @@ import (
 type googleAccountStore interface {
 	googleIdentity(ctx context.Context, issuer, subject string) (account, error)
 	linkGoogleIdentity(ctx context.Context, accountID, issuer, subject, email string) error
+	// registerGoogleAccount menyimpan akun baru dan identitas Google sebagai satu kesatuan.
+	registerGoogleAccount(ctx context.Context, entry account, refresh, issuer, subject string) error
+}
+
+func googleConflict(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errConflict
+	}
+	return err
+}
+
+// registerGoogleAccount memakai satu transaksi agar akun tanpa identitas tidak tersimpan.
+func (s postgresStore) registerGoogleAccount(ctx context.Context, entry account, refresh, issuer, subject string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts(id,business,email,password,refresh_hash)
+		VALUES($1,$2,$3,$4,$5)`, entry.ID, entry.Business, entry.Email, entry.PasswordHash, refresh); err != nil {
+		return googleConflict(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO google_identities(issuer,subject,account_id,email)
+		VALUES($1,$2,$3,$4)`, issuer, subject, entry.ID, entry.Email); err != nil {
+		return googleConflict(err)
+	}
+	return tx.Commit()
 }
 
 func (s postgresStore) googleIdentity(ctx context.Context, issuer, subject string) (account, error) {
@@ -28,11 +56,7 @@ func (s postgresStore) googleIdentity(ctx context.Context, issuer, subject strin
 func (s postgresStore) linkGoogleIdentity(ctx context.Context, accountID, issuer, subject, email string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO google_identities(issuer,subject,account_id,email)
 		VALUES($1,$2,$3,$4)`, issuer, subject, accountID, email)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return errConflict
-	}
-	return err
+	return googleConflict(err)
 }
 
 type memoryGoogleIdentity struct {
@@ -105,5 +129,35 @@ func migrateGoogleIdentities(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// registerGoogleAccount pada mode demo menahan satu kunci agar akun dan identitas
+// tersimpan bersamaan atau tidak sama sekali.
+func (s *memoryStore) registerGoogleAccount(_ context.Context, entry account, refresh, issuer, subject string) error {
+	memoryGoogleIdentities.mu.Lock()
+	defer memoryGoogleIdentities.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.emailIDs[entry.Email]; exists {
+		return errConflict
+	}
+	links := memoryGoogleIdentities.links[s]
+	if links == nil {
+		links = make(map[string]memoryGoogleIdentity)
+		memoryGoogleIdentities.links[s] = links
+	}
+	key := memoryGoogleKey(issuer, subject)
+	if _, exists := links[key]; exists {
+		return errConflict
+	}
+	for _, existing := range links {
+		if existing.accountID == entry.ID {
+			return errConflict
+		}
+	}
+	s.accounts[entry.ID] = &memoryAccount{entry, refresh, memoryRecords{items: make(map[string]storedRecord)}}
+	s.emailIDs[entry.Email] = entry.ID
+	links[key] = memoryGoogleIdentity{accountID: entry.ID, email: entry.Email}
 	return nil
 }
