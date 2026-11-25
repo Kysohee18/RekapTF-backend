@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +73,19 @@ func testAccountAPI(t *testing.T, store storage, storageMode string) {
 
 func testPostgres(t *testing.T) postgresStore {
 	t.Helper()
+	db := testPostgresSchema(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for range 2 {
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal("migrate test schema:", err)
+		}
+	}
+	return postgresStore{db}
+}
+
+func testPostgresSchema(t *testing.T) *sql.DB {
+	t.Helper()
 	dsn := os.Getenv("REKAP_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("REKAP_TEST_DATABASE_URL is unset")
@@ -98,12 +112,7 @@ func testPostgres(t *testing.T) postgresStore {
 	config.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*config)
 	t.Cleanup(func() { _ = db.Close() })
-	for range 2 {
-		if err := migrate(ctx, db); err != nil {
-			t.Fatal("migrate test schema:", err)
-		}
-	}
-	return postgresStore{db}
+	return db
 }
 
 func registerFixture(t *testing.T, api http.Handler, businessName, email string) tokenPair {

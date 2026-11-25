@@ -36,7 +36,7 @@ func testNamedResources(t *testing.T, store storage, storageMode string) {
 			decodeResponse(t, request(t, api, "POST", path, owner.AccessToken, map[string]string{
 				"id": otherWorkspace, "workspaceId": otherWorkspace, "name": " Rekap Utama ", "note": "  Data awal  ",
 			}, 201), &created)
-			if !validNamedID(created.ID) || created.ID == otherWorkspace || created.Name != "Rekap Utama" || created.Note != "Data awal" {
+			if !validRecordID(created.ID) || created.ID == otherWorkspace || created.Name != "Rekap Utama" || created.Note != "Data awal" {
 				t.Fatal("create did not return the server-owned ID and normalized fields")
 			}
 
@@ -69,7 +69,9 @@ func testNamedResources(t *testing.T, store storage, storageMode string) {
 
 func assertNamedList(t *testing.T, api http.Handler, path, token string, want []namedRecord) {
 	t.Helper()
-	var got namedList
+	var got struct {
+		Items []namedRecord
+	}
 	decodeResponse(t, request(t, api, "GET", path, token, nil, 200), &got)
 	if got.Items == nil || len(got.Items) != len(want) {
 		t.Fatalf("GET %s did not return an array of %d items", path, len(want))
