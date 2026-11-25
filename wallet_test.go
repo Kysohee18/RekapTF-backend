@@ -103,3 +103,48 @@ func TestWalletSearch(t *testing.T) {
 		t.Fatal("wallet JSON shape must be encodable")
 	}
 }
+
+func TestTransactionWalletAndType(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testTransactionWalletAndType(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testTransactionWalletAndType(t, testPostgres(t), "postgres") })
+}
+
+func testTransactionWalletAndType(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-transaction-wallet")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Transaksi", "wallet-transaction@example.test")
+
+	var wallet walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas toko"}, 201), &wallet)
+
+	var income incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 100000, "paidOn": "2026-11-10", "walletId": wallet.ID,
+	}, 201), &income)
+	if income.Type != "income" || income.WalletID != wallet.ID {
+		t.Fatalf("income did not default to a wallet-bound type: %+v", income)
+	}
+
+	var expense incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 40000, "paidOn": "2026-11-11", "type": "expense", "walletId": wallet.ID,
+	}, 201), &expense)
+	if expense.Type != "expense" || expense.WalletID != wallet.ID {
+		t.Fatalf("expense type or wallet was not stored: %+v", expense)
+	}
+
+	var recap recapResponse
+	decodeResponse(t, request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &recap)
+	if recap.Total != 100000 || recap.Income != 100000 || recap.Expense != 40000 || recap.Net != 60000 || recap.Count != 2 {
+		t.Fatalf("unexpected recap totals: %+v", recap)
+	}
+
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"amount": 1000, "paidOn": "2026-11-12", "type": "transfer",
+	}, 400)
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"amount": 1000, "paidOn": "2026-11-12", "walletId": "missing-wallet",
+	}, 400)
+}
