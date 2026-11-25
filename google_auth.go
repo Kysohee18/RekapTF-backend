@@ -145,21 +145,17 @@ func (a *app) googleNewAccount(w http.ResponseWriter, r *http.Request, store goo
 		return
 	}
 	entry := account{ID: newID(), Business: name, Email: identity.Email, PasswordHash: string(secret)}
-	if err := a.store.register(r.Context(), entry, ""); err != nil {
+	pair, err := a.tokens(entry.ID, entry.Business)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
+		return
+	}
+	if err := store.registerGoogleAccount(r.Context(), entry, tokenHash(pair.RefreshToken), identity.Issuer, identity.Subject); err != nil {
 		if errors.Is(err, errConflict) {
 			fail(w, http.StatusConflict, "Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.")
 			return
 		}
 		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
-		return
-	}
-	if err := store.linkGoogleIdentity(r.Context(), entry.ID, identity.Issuer, identity.Subject, identity.Email); err != nil {
-		fail(w, http.StatusInternalServerError, "Akun dibuat tetapi Google gagal ditautkan. Masuk dengan kata sandi lalu tautkan ulang.")
-		return
-	}
-	pair, err := a.googleSession(r.Context(), entry)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
 		return
 	}
 	write(w, http.StatusCreated, pair)
