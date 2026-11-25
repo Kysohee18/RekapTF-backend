@@ -124,13 +124,24 @@ func (a *app) extractText(w http.ResponseWriter, r *http.Request, workspace stri
 	a.saveExtractedDraft(w, ctx, workspace, candidate, err)
 }
 
+func supportedEvidence(all string, lines []string) bool {
+	if failurePattern.MatchString(all) {
+		return false
+	}
+	joined := strings.Join(lines, "\n")
+	if successPattern.MatchString(all) || (transactionSuccessPattern.MatchString(all) && transferDetailPattern.MatchString(joined)) {
+		return true
+	}
+	return len(receiptPattern.FindAllString(all, -1)) >= 2 && amountPattern.MatchString(all)
+}
+
 func (a *app) saveExtractedDraft(w http.ResponseWriter, ctx context.Context, workspace string, fields incomeFields, err error) {
 	if err != nil {
 		switch {
 		case errors.Is(err, errNoText):
 			fail(w, http.StatusUnprocessableEntity, "Teks pada gambar tidak terbaca. Pilih bukti transfer yang lebih jelas.")
 		case errors.Is(err, errUnsupportedEvidence):
-			fail(w, http.StatusUnprocessableEntity, "Pilih bukti transfer berhasil yang menampilkan Livin’ by Mandiri.")
+			fail(w, http.StatusUnprocessableEntity, "Pilih bukti transfer berhasil atau struk belanja yang jelas.")
 		case errors.Is(err, errLargeImage):
 			fail(w, http.StatusRequestEntityTooLarge, "Gambar terlalu besar untuk diproses. Pilih gambar yang lebih kecil.")
 		case errors.Is(err, errImageNotConfigured):
@@ -309,6 +320,7 @@ var (
 	payerLabel        = regexp.MustCompile(`(?i)^(?:nama )?(?:pengirim|pembayar|dari|sumber dana)\b\s*[:\-]?\s*(.*)$`)
 	referenceLabel    = regexp.MustCompile(`(?i)^(?:(?:no\.?|nomor)\s+)?(?:referensi|ref\.?)\b\s*[:\-]?\s*(.*)$`)
 	amountLabel       = regexp.MustCompile(`(?i)^(?:jumlah(?: transfer)?|nominal(?: transfer)?|total(?: transfer)?)\b\s*[:\-]?\s*(.*)$`)
+	receiptPattern    = regexp.MustCompile(`(?i)\b(?:struk|nota|invoice|faktur|kasir|tunai|kembali|qris|ppn|diskon|total\s+bayar|subtotal)\b`)
 	payerPattern      = regexp.MustCompile(`^[\p{L}][\p{L}\p{M} .’'\-]{0,119}$`)
 	referencePattern  = regexp.MustCompile(`^[[:alnum:]][[:alnum:]\-/.]{2,79}$`)
 
@@ -318,9 +330,7 @@ var (
 
 func relevantLines(lines []string) ([]string, error) {
 	all := strings.ToLower(strings.Join(lines, " "))
-	successfulTransfer := successPattern.MatchString(all) ||
-		(transactionSuccessPattern.MatchString(all) && transferDetailPattern.MatchString(strings.Join(lines, "\n")))
-	if !strings.Contains(all, "livin") || !successfulTransfer || failurePattern.MatchString(all) {
+	if !supportedEvidence(all, lines) {
 		return nil, errUnsupportedEvidence
 	}
 	var selected []string

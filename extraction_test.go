@@ -84,7 +84,6 @@ func TestProviderPipelineMinimizesOCRText(t *testing.T) {
 
 func TestUnsupportedReceipt(t *testing.T) {
 	for _, lines := range [][]string{
-		{"Bank Contoh", "Transfer Berhasil", "Rp125.000"},
 		{"Livin' by Mandiri", "Transfer Gagal", "Rp125.000"},
 		{"Livin' by Mandiri", "Transfer Unsuccessful", "Rp125.000"},
 		{"Livin' by Mandiri", "Transfer Tidak Sukses", "Rp125.000"},
@@ -92,10 +91,26 @@ func TestUnsupportedReceipt(t *testing.T) {
 		{"Livin' by Mandiri", "Transfer Berhasil", "Transaksi belum berhasil", "Rp125.000"},
 		{"Livin' by Mandiri", "Transaksi Berhasil", "Pembayaran QR", "Rp125.000"},
 		{"Livin' by Mandiri", "Transaksi Berhasil", "Nominal Transfer: Rp125.000", "Status pending"},
-		{"Bank Contoh", "Transaksi Berhasil", "Nominal Transfer: Rp125.000"},
 	} {
 		if _, err := relevantLines(lines); err != errUnsupportedEvidence {
 			t.Fatalf("unsupported fixture got error %v", err)
+		}
+	}
+	for _, proof := range [][]string{
+		{"Bank Contoh", "Transfer Berhasil", "Rp125.000"},
+		{"Struk Belanja", "Total Bayar: Rp75.000", "Tunai Rp100.000", "Kembali Rp25.000"},
+		{"Nota Penjualan", "Total Rp150.000", "QRIS", "Kasir: Demo"},
+	} {
+		if _, err := relevantLines(proof); err != nil {
+			t.Fatalf("supported evidence got error %v", err)
+		}
+	}
+	for _, receipt := range [][]string{
+		{"Daftar Harga", "Total Rp150.000"},
+		{"Struk Belanja", "Total Bayar Rp75.000", "Transaksi Gagal"},
+	} {
+		if _, err := relevantLines(receipt); err != errUnsupportedEvidence {
+			t.Fatalf("receipt without enough markers got error %v", err)
 		}
 	}
 	for _, status := range []string{"Transfer Berhasil", "Transfer BI-FAST Sukses", "Successful Transfer"} {
