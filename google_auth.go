@@ -64,11 +64,17 @@ type googleTokenInput struct {
 
 // googleIdentityFailure memisahkan konfigurasi yang belum siap dari token yang ditolak.
 func googleIdentityFailure(w http.ResponseWriter, err error) {
+	googleTokenFailure(w, err, http.StatusUnauthorized)
+}
+
+// googleTokenFailure memakai status berbeda untuk token yang tidak sah, sehingga
+// klien dapat membedakan token kedaluwarsa dari kata sandi yang salah.
+func googleTokenFailure(w http.ResponseWriter, err error, invalid int) {
 	switch {
 	case errors.Is(err, errGoogleVerifierMissing):
 		fail(w, http.StatusServiceUnavailable, "Masuk dengan Google belum tersedia. Gunakan email dan kata sandi.")
 	case errors.Is(err, errGoogleToken):
-		fail(w, http.StatusUnauthorized, "Token Google tidak valid atau sudah kedaluwarsa. Coba masuk ulang.")
+		fail(w, invalid, "Token Google tidak valid atau sudah kedaluwarsa. Coba masuk ulang.")
 	default:
 		fail(w, http.StatusInternalServerError, "Masuk dengan Google gagal. Coba lagi.")
 	}
@@ -177,7 +183,7 @@ func (a *app) googleLink(w http.ResponseWriter, r *http.Request) {
 	}
 	verifier, err := a.googleVerifier()
 	if err != nil {
-		googleIdentityFailure(w, err)
+		googleTokenFailure(w, err, http.StatusBadRequest)
 		return
 	}
 	store, ok := a.googleStore()
@@ -187,7 +193,7 @@ func (a *app) googleLink(w http.ResponseWriter, r *http.Request) {
 	}
 	identity, err := verifier.verify(r.Context(), strings.TrimSpace(input.IDToken))
 	if err != nil {
-		googleIdentityFailure(w, err)
+		googleTokenFailure(w, err, http.StatusBadRequest)
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))

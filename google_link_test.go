@@ -66,9 +66,10 @@ func TestGoogleLinkRejectsSecondIdentity(t *testing.T) {
 func TestGoogleLinkRejectsInvalidToken(t *testing.T) {
 	api, _, _ := newGoogleTestApp(t)
 	registerFixture(t, api, "Usaha Lama", "pemilik@example.test")
+	// Token tidak sah dibalas 400 agar berbeda dari kata sandi salah (401).
 	request(t, api, "POST", "/v1/auth/google/link", "", map[string]string{
 		"idToken": "rusak", "email": "pemilik@example.test", "password": "fixture-123",
-	}, 401)
+	}, 400)
 	request(t, api, "POST", "/v1/auth/google/link", "", map[string]string{
 		"email": "pemilik@example.test", "password": "fixture-123",
 	}, 400)
