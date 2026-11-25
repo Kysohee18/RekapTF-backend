@@ -35,6 +35,12 @@ var incomeColumns = []recordField{
 	{"wallet_ref", "walletId", "text"},
 }
 
+var categoryFields = []recordField{
+	{"name", "name", "text NOT NULL"},
+	{"note", "note", "text NOT NULL"},
+	{"type", "type", "text NOT NULL DEFAULT 'income'"},
+}
+
 var walletFields = []recordField{
 	{"name", "name", "text NOT NULL"},
 	{"note", "note", "text NOT NULL"},
@@ -50,7 +56,9 @@ var savedRecapFields = []recordField{
 
 func fieldsFor(kind string) []recordField {
 	switch kind {
-	case "category", "payer":
+	case "category":
+		return categoryFields
+	case "payer":
 		return namedFields
 	case "wallet":
 		return walletFields
@@ -102,7 +110,7 @@ func recordJSON(kind, prefix string) string {
 func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 	// The outer transaction also owns the migration advisory lock. A migration
 	// marker is committed only after every table and index is ready.
-	const version = "typed_business_records_v2"
+	const version = "typed_business_records_v3"
 	if err := execNormalization(ctx, tx, "schema", "create migration ledger",
 		"CREATE TABLE IF NOT EXISTS rekaptf_schema_migrations (version text PRIMARY KEY)"); err != nil {
 		return err

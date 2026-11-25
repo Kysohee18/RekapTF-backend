@@ -148,3 +148,34 @@ func testTransactionWalletAndType(t *testing.T, store storage, storageMode strin
 		"amount": 1000, "paidOn": "2026-11-12", "walletId": "missing-wallet",
 	}, 400)
 }
+
+func TestCategoryTypeMatchesTransaction(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testCategoryTypeMatchesTransaction(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testCategoryTypeMatchesTransaction(t, testPostgres(t), "postgres") })
+}
+
+func testCategoryTypeMatchesTransaction(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-category-type")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Kategori", "wallet-category@example.test")
+
+	request(t, api, "POST", "/v1/categories", owner.AccessToken,
+		map[string]any{"name": "Belanja", "type": "transfer"}, 400)
+
+	var category namedRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/categories", owner.AccessToken,
+		map[string]any{"name": "Belanja", "type": "expense"}, 201), &category)
+	if category.Type != "expense" {
+		t.Fatalf("category type was not stored: %+v", category)
+	}
+
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 25000, "paidOn": "2026-11-13",
+		"type": "expense", "categoryId": category.ID,
+	}, 201)
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 25000, "paidOn": "2026-11-13",
+		"type": "income", "categoryId": category.ID,
+	}, 400)
+}

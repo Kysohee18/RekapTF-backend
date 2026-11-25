@@ -54,7 +54,11 @@ func testNamedResources(t *testing.T, store storage, storageMode string) {
 			request(t, api, "DELETE", itemPath, other.AccessToken, nil, 404)
 
 			decodeResponse(t, request(t, api, "PUT", itemPath, owner.AccessToken, map[string]string{"name": "Rekap Baru"}, 200), &actual)
-			if actual != (namedRecord{ID: created.ID, Name: "Rekap Baru"}) {
+			want := namedRecord{ID: created.ID, Name: "Rekap Baru"}
+			if path == "/v1/categories" {
+				want.Type = "income"
+			}
+			if actual != want {
 				t.Fatal("update did not replace the existing fields")
 			}
 			assertNamedList(t, api, path+"?q=UTAMA", owner.AccessToken, nil)

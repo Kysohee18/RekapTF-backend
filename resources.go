@@ -45,6 +45,7 @@ type namedRecord struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Note string `json:"note"`
+	Type string `json:"type"`
 }
 
 type walletRecord struct {
@@ -368,7 +369,10 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		if err := value.clean(isDraft); err != nil {
 			return nil, err
 		}
-		return value, validateLinks(s, value.incomeFields)
+		if err := validateLinks(s, value.incomeFields); err != nil {
+			return nil, err
+		}
+		return value, validateCategoryType(s, value.incomeFields)
 	case "wallet":
 		var value walletRecord
 		if err := json.Unmarshal(input, &value); err != nil {
@@ -410,6 +414,15 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		value.Note = strings.TrimSpace(value.Note)
 		if !validName(value.Name) || utf8.RuneCountInString(value.Note) > 1000 || strings.ContainsRune(value.Note, 0) {
 			return nil, validationError("Isi nama (maksimal 120 karakter) dan catatan maksimal 1000 karakter.")
+		}
+		if kind == "category" {
+			value.Type = strings.TrimSpace(value.Type)
+			if value.Type == "" {
+				value.Type = "income"
+			}
+			if value.Type != "income" && value.Type != "expense" {
+				return nil, validationError("Pilih jenis kategori yang valid.")
+			}
 		}
 		return value, nil
 	}
@@ -466,6 +479,27 @@ func validateLinks(s recordStore, v incomeFields) error {
 			}
 			return err
 		}
+	}
+	return nil
+}
+
+func validateCategoryType(s recordStore, v incomeFields) error {
+	if v.CategoryID == "" {
+		return nil
+	}
+	stored, err := s.get("category", v.CategoryID)
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			return errInvalidLink
+		}
+		return err
+	}
+	var category namedRecord
+	if err := json.Unmarshal(stored.data, &category); err != nil {
+		return err
+	}
+	if category.Type != "" && category.Type != v.Type {
+		return validationError("Kategori tidak sesuai dengan jenis transaksi.")
 	}
 	return nil
 }
