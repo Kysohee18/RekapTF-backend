@@ -202,3 +202,18 @@ go test -buildvcs=false -count=1 ./...
 
 Bila ingin menjalankan uji PostgreSQL, set `REKAP_TEST_DATABASE_URL` ke
 database uji terpisah; tanpa variabel itu seluruh uji PostgreSQL di-skip.
+
+## 11. Putaran perbaikan QA (setelah `325a815`)
+
+| Hash | Perbaikan |
+| --- | --- |
+| `4aee0c3` | `/v1/recap` kembali pemasukan-saja; `/v1/recap/stats` untuk pemasukan, pengeluaran, selisih, dan rincian gabungan |
+| `ccc332d` | Dompet bawaan dibuat saat pendaftaran email/Google; konfirmasi draf memilih dompet pengguna → dompet draf → dompet bawaan aktif |
+| `f0e5c0a` | Satu dompet bawaan terjaga; arsip/hapus default ditolak sampai ada pengganti; dompet arsip tetap terbaca |
+| `88c60eb` | Migrasi `wallet_backfill_v1` mengisi `walletId` transaksi lama tanpa mengubah nominal, tanggal, atau ID |
+| `1051c65` | Koreksi dokumen: konfirmasi 200 vs 409, label sumber Livin, pemisahan jenis dokumen dan arah uang |
+
+Regresi baru: `TestDraftConfirmSelectsWallet`, `TestDefaultWalletLifecycle`,
+dan penyesuaian `TestRecapFiltersByWallet`/`TestTransactionWalletAndType`
+untuk dua kontrak rekap. Uji PostgreSQL tetap di-skip tanpa
+`REKAP_TEST_DATABASE_URL`.
