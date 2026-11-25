@@ -46,7 +46,11 @@ func googleClientIDs() []string {
 }
 
 func (a *app) googleVerifier() (*googleVerifier, error) {
-	return newGoogleVerifier(googleClientIDs(), sharedGoogleKeys())
+	keys := googleKeys
+	if keys == nil {
+		keys = sharedGoogleKeys()
+	}
+	return newGoogleVerifier(googleClientIDs(), keys)
 }
 
 func (a *app) googleStore() (googleAccountStore, bool) {
