@@ -86,6 +86,7 @@ func (a *app) routes(storageMode string) http.Handler {
 	mux.HandleFunc("POST /v1/auth/refresh", a.refresh)
 	mux.HandleFunc("POST /v1/auth/logout", a.logout)
 	mux.Handle("GET /v1/account", a.auth(http.HandlerFunc(a.currentAccount)))
+	a.googleRoutes(mux)
 	a.registerNames(mux, categories)
 	a.registerNames(mux, payers)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

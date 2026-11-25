@@ -224,3 +224,9 @@ func (a *app) googleLink(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, http.StatusOK, pair)
 }
+
+// googleRoutes mendaftarkan endpoint tambahan tanpa mengubah rute lama.
+func (a *app) googleRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/auth/google", a.googleSignIn)
+	mux.HandleFunc("POST /v1/auth/google/link", a.googleLink)
+}
