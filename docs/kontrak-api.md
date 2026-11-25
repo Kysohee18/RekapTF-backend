@@ -137,3 +137,20 @@ Belum terverifikasi dan menjadi bahan QA Codex:
 3. `wallet_ref` belum memakai foreign key ke `wallets`.
 4. `categories.type` lama diisi `income` lewat backfill; kategori pengeluaran
    lama perlu ditinjau manual.
+
+## Putaran bukti dan dompet bawaan
+
+| Perilaku | Status |
+| --- | --- |
+| Bukti transfer tanpa kata "Livin" | Diterima bila ada penanda transfer berhasil dan bukan gagal/pending |
+| Struk belanja dan nota penjualan | Diterima bila minimal dua penanda struk dan ada nominal |
+| Bukti gagal, pending, atau tanpa nominal | Tetap 422 |
+| Transaksi tanpa `walletId` | Memakai dompet `isDefault` yang belum diarsipkan |
+| Tidak ada dompet bawaan | `walletId` dibiarkan kosong seperti perilaku lama |
+
+Batas yang masih terbuka:
+
+1. Pesan galat OCR masih menyebut struk/transfer; teks kampanye produk perlu ditinjau Codex.
+2. `source` draf OCR tetap `livin` untuk kompatibilitas APK, walau bukti berasal dari struk.
+3. Saran jenis pemasukan/pengeluaran dari OCR belum disimpan; pengguna tetap memilih saat konfirmasi.
+4. Migrasi PostgreSQL belum dieksekusi pada database uji.
