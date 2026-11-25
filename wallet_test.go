@@ -390,3 +390,46 @@ func testDraftConfirmSelectsWallet(t *testing.T, store storage, storageMode stri
 		"amount": 125000, "paidOn": "2026-11-20", "walletId": "missing-wallet",
 	}, 400)
 }
+
+func TestDefaultWalletLifecycle(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testDefaultWalletLifecycle(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testDefaultWalletLifecycle(t, testPostgres(t), "postgres") })
+}
+
+func testDefaultWalletLifecycle(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-default-lifecycle")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Ganti Default", "default-lifecycle@example.test")
+
+	var seeded struct {
+		Items []walletFixture `json:"items"`
+	}
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets", owner.AccessToken, nil, 200), &seeded)
+	if len(seeded.Items) != 1 || !seeded.Items[0].IsDefault {
+		t.Fatalf("registration did not seed a default wallet: %+v", seeded.Items)
+	}
+	old := seeded.Items[0]
+
+	request(t, api, "PUT", "/v1/wallets/"+old.ID, owner.AccessToken,
+		map[string]any{"name": old.Name, "archived": true}, 400)
+	request(t, api, "DELETE", "/v1/wallets/"+old.ID, owner.AccessToken, nil, 400)
+
+	var replacement walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas baru", "isDefault": true}, 201), &replacement)
+
+	var previous walletFixture
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+old.ID, owner.AccessToken, nil, 200), &previous)
+	if previous.IsDefault {
+		t.Fatalf("old wallet kept the default flag: %+v", previous)
+	}
+	request(t, api, "PUT", "/v1/wallets/"+old.ID, owner.AccessToken,
+		map[string]any{"name": old.Name, "archived": true}, 200)
+
+	var archived walletFixture
+	decodeResponse(t, request(t, api, "GET", "/v1/wallets/"+old.ID, owner.AccessToken, nil, 200), &archived)
+	if !archived.Archived {
+		t.Fatalf("archived wallet is not readable as archived: %+v", archived)
+	}
+}

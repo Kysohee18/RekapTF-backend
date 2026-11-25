@@ -334,6 +334,26 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 		if err != nil {
 			return err
 		}
+		if kind == "wallet" {
+			wallet, ok := value.(walletRecord)
+			if !ok {
+				return errInvalidLink
+			}
+			if wallet.IsDefault {
+				if err := clearOtherDefaults(s, id); err != nil {
+					return err
+				}
+			}
+			if updating && wallet.Archived {
+				var old walletRecord
+				if err := json.Unmarshal(previous.data, &old); err != nil {
+					return err
+				}
+				if old.IsDefault {
+					return validationError("Tetapkan dompet bawaan lain sebelum mengarsipkan dompet ini.")
+				}
+			}
+		}
 		data, err = json.Marshal(value)
 		if err != nil {
 			return err
@@ -577,10 +597,39 @@ func defaultWalletID(s recordStore) string {
 	return ""
 }
 
+func clearOtherDefaults(s recordStore, keep string) error {
+	items, err := s.list("wallet", "", "")
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		var wallet walletRecord
+		if err := json.Unmarshal(item, &wallet); err != nil {
+			return err
+		}
+		if !wallet.IsDefault || wallet.ID == keep {
+			continue
+		}
+		wallet.IsDefault = false
+		data, err := json.Marshal(wallet)
+		if err != nil {
+			return err
+		}
+		if err := s.update("wallet", wallet.ID, data, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func archiveWallet(s recordStore, id string) error {
 	stored, err := s.get("wallet", id)
 	if err != nil {
 		return err
+	}
+	var current walletRecord
+	if err := json.Unmarshal(stored.data, &current); err == nil && current.IsDefault {
+		return validationError("Tetapkan dompet bawaan lain sebelum menghapus dompet ini.")
 	}
 	for _, kind := range []string{"transaction", "draft"} {
 		items, err := s.list(kind, "", "")
