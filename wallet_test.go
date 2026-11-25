@@ -269,3 +269,36 @@ func testDeleteWalletArchivesWhenUsed(t *testing.T, store storage, storageMode s
 	request(t, api, "DELETE", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 204)
 	request(t, api, "GET", "/v1/wallets/"+empty.ID, owner.AccessToken, nil, 404)
 }
+
+func TestTransactionUsesDefaultWallet(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testTransactionUsesDefaultWallet(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testTransactionUsesDefaultWallet(t, testPostgres(t), "postgres") })
+}
+
+func testTransactionUsesDefaultWallet(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-default-wallet")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Dompet Bawaan", "default-wallet@example.test")
+
+	var first, second walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas harian", "isDefault": true}, 201), &first)
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas cadangan"}, 201), &second)
+
+	var created incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 30000, "paidOn": "2026-11-17",
+	}, 201), &created)
+	if created.WalletID != first.ID {
+		t.Fatalf("transaction did not fall back to the default wallet: %+v", created)
+	}
+
+	var recap recapResponse
+	decodeResponse(t, request(t, api, "GET",
+		"/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+first.ID, owner.AccessToken, nil, 200), &recap)
+	if recap.Count != 1 || recap.Total != 30000 {
+		t.Fatalf("default wallet recap mismatch: %+v", recap)
+	}
+}

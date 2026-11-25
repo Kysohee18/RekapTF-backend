@@ -371,6 +371,9 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		if err := value.clean(isDraft); err != nil {
 			return nil, err
 		}
+		if value.WalletID == "" {
+			value.WalletID = defaultWalletID(s)
+		}
 		if err := validateLinks(s, value.incomeFields); err != nil {
 			return nil, err
 		}
@@ -488,6 +491,23 @@ func validateLinks(s recordStore, v incomeFields) error {
 		}
 	}
 	return nil
+}
+
+func defaultWalletID(s recordStore) string {
+	items, err := s.list("wallet", "", "")
+	if err != nil {
+		return ""
+	}
+	for _, item := range items {
+		var wallet walletRecord
+		if err := json.Unmarshal(item, &wallet); err != nil {
+			continue
+		}
+		if wallet.IsDefault && !wallet.Archived {
+			return wallet.ID
+		}
+	}
+	return ""
 }
 
 func archiveWallet(s recordStore, id string) error {
