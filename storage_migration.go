@@ -33,6 +33,12 @@ var incomeColumns = []recordField{
 	{"payer_ref", "payerId", "text"},
 }
 
+var walletFields = []recordField{
+	{"name", "name", "text NOT NULL"},
+	{"note", "note", "text NOT NULL"},
+	{"archived", "archived", "boolean NOT NULL DEFAULT false"},
+}
+
 var savedRecapFields = []recordField{
 	{"name", "name", "text NOT NULL"},
 	{"period", "period", "text NOT NULL"},
@@ -44,6 +50,8 @@ func fieldsFor(kind string) []recordField {
 	switch kind {
 	case "category", "payer":
 		return namedFields
+	case "wallet":
+		return walletFields
 	case "savedRecap":
 		return savedRecapFields
 	case "draft":
@@ -62,6 +70,8 @@ func (f recordField) fromJSON(payload string) string {
 		return extracted + "::bigint"
 	case strings.HasPrefix(f.ddl, "date"):
 		return "nullif(" + extracted + ",'')::date"
+	case strings.HasPrefix(f.ddl, "boolean"):
+		return "coalesce(" + extracted + ",'false')::boolean"
 	case f.ddl == "text":
 		return "nullif(" + extracted + ",'')"
 	default:
@@ -98,7 +108,7 @@ func migrateNormalizedRecords(ctx context.Context, tx *sql.Tx) error {
 		"SELECT EXISTS (SELECT 1 FROM rekaptf_schema_migrations WHERE version=$1)", version).Scan(&applied); err != nil || applied {
 		return err
 	}
-	for _, kind := range []string{"category", "payer", "savedRecap", "draft", "transaction"} {
+	for _, kind := range []string{"category", "payer", "wallet", "savedRecap", "draft", "transaction"} {
 		if err := normalizeRecordTable(ctx, tx, kind); err != nil {
 			return err
 		}
