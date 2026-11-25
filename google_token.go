@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // googleIdentity adalah hasil verifikasi token identitas Google.
@@ -94,4 +96,60 @@ func (v *googleVerifier) acceptsAudience(values []string) bool {
 		}
 	}
 	return false
+}
+
+type googleClaims struct {
+	jwt.RegisteredClaims
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	Name          string `json:"name"`
+}
+
+// verify menolak token dengan tanda tangan, issuer, audience, atau masa berlaku yang salah.
+func (v *googleVerifier) verify(ctx context.Context, raw string) (googleIdentity, error) {
+	kid, err := googleKeyID(raw)
+	if err != nil {
+		return googleIdentity{}, err
+	}
+	key, err := v.signingKey(ctx, kid)
+	if err != nil {
+		return googleIdentity{}, err
+	}
+	claims := new(googleClaims)
+	token, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return key, nil },
+		jwt.WithValidMethods([]string{"RS256"}), jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(), jwt.WithLeeway(googleClockLeeway))
+	if err != nil || !token.Valid {
+		return googleIdentity{}, errGoogleToken
+	}
+	return v.claimsIdentity(claims)
+}
+
+func (v *googleVerifier) claimsIdentity(claims *googleClaims) (googleIdentity, error) {
+	if !v.acceptsIssuer(claims.Issuer) || !v.acceptsAudience(claims.Audience) {
+		return googleIdentity{}, errGoogleToken
+	}
+	subject := strings.TrimSpace(claims.Subject)
+	email := strings.ToLower(strings.TrimSpace(claims.Email))
+	if subject == "" || len(subject) > googleMaxSubjectLen || email == "" || len(email) > googleMaxEmailLen {
+		return googleIdentity{}, errGoogleToken
+	}
+	if !claims.EmailVerified {
+		return googleIdentity{}, errGoogleToken
+	}
+	now := v.now()
+	if claims.ExpiresAt == nil || claims.ExpiresAt.Time.Before(now.Add(-googleClockLeeway)) {
+		return googleIdentity{}, errGoogleToken
+	}
+	if claims.IssuedAt != nil && claims.IssuedAt.Time.After(now.Add(googleClockLeeway)) {
+		return googleIdentity{}, errGoogleToken
+	}
+	return googleIdentity{
+		Issuer:        claims.Issuer,
+		Subject:       subject,
+		Email:         email,
+		EmailVerified: true,
+		Name:          strings.TrimSpace(claims.Name),
+		Expires:       claims.ExpiresAt.Time,
+	}, nil
 }
