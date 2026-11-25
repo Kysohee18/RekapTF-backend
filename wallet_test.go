@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -543,4 +544,83 @@ func testUpdateKeepsWalletAndType(t *testing.T, store storage, storageMode strin
 	request(t, api, "PUT", "/v1/transactions/"+created.ID, owner.AccessToken, map[string]any{
 		"amount": 50000, "paidOn": "2026-11-22", "walletId": "missing-wallet",
 	}, 400)
+}
+
+func TestConfirmRequiresActiveWallet(t *testing.T) {
+	store := newMemoryStore()
+	a := &app{store: store, secret: []byte("fixture-secret-for-confirm-no-wallet")}
+	api := a.routes("memory")
+	entry := account{ID: newID(), Business: "Usaha Lama", Email: "legacy-confirm@example.test", PasswordHash: "x"}
+	if err := store.register(context.Background(), entry, "refresh"); err != nil {
+		t.Fatal(err)
+	}
+	draftID := newID()
+	payload := []byte(`{"id":"` + draftID + `","amount":0,"paidOn":"","status":"draft"}`)
+	if err := store.records(context.Background(), entry.ID, true, func(s recordStore) error {
+		return s.insert("draft", draftID, payload, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := a.tokens(entry.ID, entry.Business)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(t, api, "POST", "/v1/drafts/"+draftID+"/confirm", pair.AccessToken, map[string]any{
+		"amount": 10000, "paidOn": "2026-11-23",
+	}, 400)
+}
+
+func TestArchivedWalletSelection(t *testing.T) {
+	a := &app{store: newMemoryStore(), secret: []byte("fixture-secret-for-archived-selection")}
+	api := a.routes("memory")
+	owner := registerFixture(t, api, "Usaha Arsip Pilihan", "archived-selection@example.test")
+
+	var oldWallet, active walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas lama", "archived": true}, 201), &oldWallet)
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas aktif"}, 201), &active)
+
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 12000, "paidOn": "2026-11-23", "walletId": oldWallet.ID,
+	}, 400)
+
+	var created incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 12000, "paidOn": "2026-11-23", "walletId": active.ID,
+	}, 201), &created)
+	request(t, api, "PUT", "/v1/transactions/"+created.ID, owner.AccessToken, map[string]any{
+		"amount": 12000, "paidOn": "2026-11-23", "walletId": oldWallet.ID,
+	}, 400)
+
+	legacy := incomeRecord{ID: newID(), incomeFields: incomeFields{
+		Amount: 9000, PaidOn: "2026-11-01", Type: "income", WalletID: oldWallet.ID, Source: sourceManual,
+	}}
+	rawLegacy, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.records(context.Background(), func() string {
+		id, _ := a.parse(owner.AccessToken, "access")
+		return id
+	}(), true, func(s recordStore) error {
+		return s.insert("transaction", legacy.ID, rawLegacy, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var corrected incomeRecord
+	decodeResponse(t, request(t, api, "PUT", "/v1/transactions/"+legacy.ID, owner.AccessToken, map[string]any{
+		"amount": 9500, "paidOn": "2026-11-01",
+	}, 200), &corrected)
+	if corrected.WalletID != oldWallet.ID || corrected.Amount != 9500 {
+		t.Fatalf("historical correction moved the archived wallet: %+v", corrected)
+	}
+	var moved incomeRecord
+	decodeResponse(t, request(t, api, "PUT", "/v1/transactions/"+legacy.ID, owner.AccessToken, map[string]any{
+		"amount": 9500, "paidOn": "2026-11-01", "walletId": active.ID,
+	}, 200), &moved)
+	if moved.WalletID != active.ID {
+		t.Fatalf("moving to an active wallet failed: %+v", moved)
+	}
 }

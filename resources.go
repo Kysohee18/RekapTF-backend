@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -393,11 +392,13 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		if err := json.Unmarshal(input, &fields); err != nil {
 			return nil, validationError("Data pemasukan tidak valid.")
 		}
+		oldWalletID := ""
 		if len(previous) > 0 {
 			var old incomeRecord
 			if err := json.Unmarshal(previous, &old); err != nil {
 				return nil, err
 			}
+			oldWalletID = old.WalletID
 			var sent map[string]json.RawMessage
 			if err := json.Unmarshal(input, &sent); err != nil {
 				return nil, validationError("Data pemasukan tidak valid.")
@@ -438,6 +439,15 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		}
 		if !isDraft && value.WalletID == "" {
 			return nil, validationError("Pilih dompet untuk transaksi ini.")
+		}
+		if value.WalletID != "" && value.WalletID != oldWalletID {
+			wallet, ok := walletByID(s, value.WalletID)
+			if !ok {
+				return nil, errInvalidLink
+			}
+			if wallet.Archived {
+				return nil, validationError("Dompet yang dipilih sudah diarsipkan.")
+			}
 		}
 		if err := validateLinks(s, value.incomeFields); err != nil {
 			return nil, err
@@ -593,29 +603,6 @@ func resolveWalletID(s recordStore, chosen, fromDraft string) (string, error) {
 	return defaultWalletID(s), nil
 }
 
-var seedWalletError error
-
-func ensureDefaultWallet(ctx context.Context, store storage, workspace string) error {
-	if seedWalletError != nil {
-		return seedWalletError
-	}
-	return store.records(ctx, workspace, true, func(s recordStore) error {
-		items, err := s.list("wallet", "", "")
-		if err != nil {
-			return err
-		}
-		if len(items) > 0 {
-			return nil
-		}
-		wallet := walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}
-		data, err := json.Marshal(wallet)
-		if err != nil {
-			return err
-		}
-		return s.insert("wallet", wallet.ID, data, "")
-	})
-}
-
 func defaultWalletID(s recordStore) string {
 	items, err := s.list("wallet", "", "")
 	if err != nil {
@@ -768,6 +755,9 @@ func (a *app) confirm(w http.ResponseWriter, r *http.Request, workspace, id stri
 			return err
 		}
 		fields.WalletID = walletID
+		if fields.WalletID == "" {
+			return validationError("Pilih dompet untuk transaksi ini.")
+		}
 		if err := validateLinks(s, fields); err != nil {
 			return err
 		}
