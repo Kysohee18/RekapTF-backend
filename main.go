@@ -163,3 +163,21 @@ func envOr(name, fallback string) string {
 	}
 	return fallback
 }
+
+// Kode kegagalan yang stabil dipakai klien Android untuk membedakan sebab kegagalan.
+const (
+	codeGoogleNotConfigured = "google_not_configured"
+	codeGoogleTokenInvalid  = "google_token_invalid"
+	codeGoogleUnavailable   = "google_unavailable"
+	codeGoogleInputInvalid  = "google_input_invalid"
+	codeGoogleEmailTaken    = "email_registered"
+	codeCredentialsInvalid  = "credentials_invalid"
+	codeGoogleEmailMismatch = "google_email_mismatch"
+	codeGoogleAlreadyLinked = "google_already_linked"
+	codeBusinessNameInvalid = "business_name_invalid"
+)
+
+// failCode menyertakan kode stabil di samping pesan yang ditampilkan ke pengguna.
+func failCode(w http.ResponseWriter, status int, code, message string) {
+	write(w, status, map[string]string{"message": message, "code": code})
+}
