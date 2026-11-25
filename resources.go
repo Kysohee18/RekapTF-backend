@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	sourceLivin = "Livin’ by Mandiri"
-	dateLayout  = "2006-01-02"
+	sourceLivin  = "Livin’ by Mandiri"
+	sourceManual = "Manual"
+	dateLayout   = "2006-01-02"
 )
 
 type validationError string
@@ -106,6 +107,9 @@ func (a *app) registerResources(mux *http.ServeMux) {
 		a.extractText(w, r, workspace)
 	})
 	bind("POST /v1/drafts/{id}/confirm", a.confirm)
+	bind("POST /v1/transactions", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
+		a.save(w, r, workspace, "transaction", "")
+	})
 	bind("GET /v1/recap", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
 		a.recap(w, r, workspace)
 	})
@@ -249,12 +253,41 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 		return
 	}
 	updating := id != ""
+	manualCreate := !updating && kind == "transaction"
 	if !updating {
 		id = newID()
 	}
+	if manualCreate {
+		var operation struct {
+			RequestID string `json:"requestId"`
+		}
+		if json.Unmarshal(input, &operation) != nil || !validRecordID(operation.RequestID) {
+			fail(w, http.StatusBadRequest, "Identitas pencatatan manual tidak valid.")
+			return
+		}
+		id = strings.ToLower(operation.RequestID)
+	}
 	var data json.RawMessage
+	replayed := false
 	err := a.store.records(r.Context(), workspace, true, func(s recordStore) error {
 		var previous storedRecord
+		if manualCreate {
+			existing, err := s.get(kind, id)
+			switch {
+			case err == nil:
+				var record incomeRecord
+				if err := json.Unmarshal(existing.data, &record); err != nil {
+					return err
+				}
+				if record.Source != sourceManual {
+					return errConflict
+				}
+				data, replayed = existing.data, true
+				return nil
+			case !errors.Is(err, errNotFound):
+				return err
+			}
+		}
 		if updating {
 			var err error
 			previous, err = s.get(kind, id)
@@ -280,7 +313,7 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 		return
 	}
 	status := http.StatusCreated
-	if updating {
+	if updating || replayed {
 		status = http.StatusOK
 	}
 	write(w, status, data)
@@ -296,6 +329,9 @@ func readRecord(input json.RawMessage, s recordStore, kind, id string, previous 
 		isDraft := kind == "draft"
 		value := incomeRecord{ID: id, incomeFields: fields}
 		value.Source = sourceLivin
+		if !isDraft && len(previous) == 0 {
+			value.Source = sourceManual
+		}
 		if len(previous) > 0 {
 			var old incomeRecord
 			if err := json.Unmarshal(previous, &old); err != nil {

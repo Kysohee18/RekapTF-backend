@@ -34,7 +34,7 @@ func testIncomeResources(t *testing.T, store storage, storageMode string) {
 	request(t, api, "GET", "/v1/recap", owner, nil, 400)
 	request(t, api, "GET", "/v1/recap?from=2026-02-30&to=2026-03-02", owner, nil, 400)
 	request(t, api, "GET", "/v1/recap?from=2026-12-01&to=2026-11-22", owner, nil, 400)
-	request(t, api, "POST", "/v1/transactions", owner, incomeFields{Amount: 12000, PaidOn: date}, 405)
+	request(t, api, "POST", "/v1/transactions", owner, incomeFields{Amount: 12000, PaidOn: date}, 400)
 	assertRecap(t, api, recapPath, owner, 0, 0)
 
 	var draft, imageDraft incomeRecord

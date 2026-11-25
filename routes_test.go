@@ -71,3 +71,36 @@ func TestAndroidEvidenceUploadRouteAvailable(t *testing.T) {
 		t.Fatalf("POST /v1/drafts/extract harus tersedia setelah login, dapat %d", code)
 	}
 }
+
+func TestManualIncomeInRecap(t *testing.T) {
+	api, _, _ := newGoogleTestApp(t)
+	owner := registerFixture(t, api, "Usaha Manual", "manual@example.test")
+	other := registerFixture(t, api, "Usaha Lain", "other-manual@example.test")
+	fields := incomeFields{Amount: 125000, PaidOn: "2026-11-25", Source: sourceLivin}
+	payload := struct {
+		incomeFields
+		RequestID string `json:"requestId"`
+	}{fields, newID()}
+	var created incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, payload, 201), &created)
+	if created.Source != sourceManual || created.Amount != fields.Amount {
+		t.Fatalf("unexpected manual transaction: id=%s source=%s amount=%d", created.ID, created.Source, created.Amount)
+	}
+	path := "/v1/transactions/" + created.ID
+	var replayed incomeRecord
+	decodeResponse(t, request(t, api, "POST", "/v1/transactions", owner.AccessToken, payload, 200), &replayed)
+	if replayed.ID != created.ID {
+		t.Fatal("retry created a second transaction")
+	}
+	request(t, api, "GET", path, other.AccessToken, nil, 404)
+	fields.Amount = 150000
+	var updated incomeRecord
+	decodeResponse(t, request(t, api, "PUT", path, owner.AccessToken, fields, 200), &updated)
+	if updated.Source != sourceManual {
+		t.Fatalf("editing changed the transaction source to %q", updated.Source)
+	}
+	assertRecap(t, api, "/v1/recap?from=2026-11-25&to=2026-11-25", owner.AccessToken, 150000, 1)
+	payload.Amount = 0
+	payload.RequestID = newID()
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, payload, 400)
+}
