@@ -1,0 +1,15 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local Go build outputs
+/backend
+/backend.exe
+/RekapTF-backend
+/RekapTF-backend.exe
+*.test
+*.test.exe
+coverage.out
