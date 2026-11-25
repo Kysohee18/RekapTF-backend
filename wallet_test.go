@@ -179,3 +179,47 @@ func testCategoryTypeMatchesTransaction(t *testing.T, store storage, storageMode
 		"type": "income", "categoryId": category.ID,
 	}, 400)
 }
+
+func TestRecapFiltersByWallet(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testRecapFiltersByWallet(t, newMemoryStore(), "memory") })
+	t.Run("postgres", func(t *testing.T) { testRecapFiltersByWallet(t, testPostgres(t), "postgres") })
+}
+
+func testRecapFiltersByWallet(t *testing.T, store storage, storageMode string) {
+	t.Helper()
+	a := &app{store: store, secret: []byte("fixture-secret-for-recap-wallet")}
+	api := a.routes(storageMode)
+	owner := registerFixture(t, api, "Usaha Rekap Dompet", "recap-wallet@example.test")
+	other := registerFixture(t, api, "Usaha Lain", "recap-wallet-other@example.test")
+
+	var incomeWallet, expenseWallet walletFixture
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas masuk"}, 201), &incomeWallet)
+	decodeResponse(t, request(t, api, "POST", "/v1/wallets", owner.AccessToken,
+		map[string]any{"name": "Kas keluar"}, 201), &expenseWallet)
+
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 100000, "paidOn": "2026-11-14", "walletId": incomeWallet.ID,
+	}, 201)
+	request(t, api, "POST", "/v1/transactions", owner.AccessToken, map[string]any{
+		"requestId": newID(), "amount": 40000, "paidOn": "2026-11-15",
+		"type": "expense", "walletId": expenseWallet.ID,
+	}, 201)
+
+	var out recapResponse
+	decodeResponse(t, request(t, api, "GET",
+		"/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, owner.AccessToken, nil, 200), &out)
+	if out.WalletID != expenseWallet.ID || out.Total != 0 || out.Income != 0 || out.Expense != 40000 ||
+		out.Net != -40000 || out.Count != 1 {
+		t.Fatalf("unexpected wallet-filtered recap: %+v", out)
+	}
+
+	var all recapResponse
+	decodeResponse(t, request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30", owner.AccessToken, nil, 200), &all)
+	if all.WalletID != "" || all.Count != 2 || all.Net != 60000 {
+		t.Fatalf("unfiltered recap changed: %+v", all)
+	}
+
+	request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30&walletId="+expenseWallet.ID, other.AccessToken, nil, 404)
+	request(t, api, "GET", "/v1/recap?from=2026-11-01&to=2026-11-30&walletId=missing", owner.AccessToken, nil, 400)
+}

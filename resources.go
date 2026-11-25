@@ -73,7 +73,8 @@ type recapResponse struct {
 	Total   int64             `json:"total"`
 	Income  int64             `json:"income"`
 	Expense int64             `json:"expense"`
-	Net     int64             `json:"net"`
+	Net      int64             `json:"net"`
+	WalletID string            `json:"walletId,omitempty"`
 	Count   int               `json:"count"`
 	Items []json.RawMessage `json:"items"`
 }
@@ -579,10 +580,38 @@ func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
 		recordError(w, err, "Rekap gagal dimuat.")
 		return
 	}
+	walletID := strings.TrimSpace(r.URL.Query().Get("walletId"))
+	if walletID != "" {
+		if !validRecordID(walletID) {
+			fail(w, http.StatusBadRequest, "Dompet rekap tidak valid.")
+			return
+		}
+		if err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
+			_, err := s.get("wallet", walletID)
+			return err
+		}); err != nil {
+			recordError(w, err, "Rekap gagal dimuat.")
+			return
+		}
+	}
 	items, err := a.find(r, workspace, "transaction", from, to)
 	if err != nil {
 		recordError(w, err, "Rekap gagal dimuat.")
 		return
+	}
+	if walletID != "" {
+		filtered := items[:0]
+		for _, item := range items {
+			var value incomeFields
+			if err := json.Unmarshal(item, &value); err != nil {
+				fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
+				return
+			}
+			if value.WalletID == walletID {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
 	}
 	var income, expense int64
 	for _, item := range items {
@@ -606,7 +635,7 @@ func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
 		income += value.Amount
 	}
 	total := income
-	write(w, http.StatusOK, recapResponse{from, to, total, income, expense, total - expense, len(items), items})
+	write(w, http.StatusOK, recapResponse{from, to, total, income, expense, total - expense, walletID, len(items), items})
 }
 
 func validDate(value string) bool {
