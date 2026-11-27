@@ -110,3 +110,28 @@ func TestManualIncomeInRecap(t *testing.T) {
 	payload.RequestID = newID()
 	request(t, api, "POST", "/v1/transactions", owner.AccessToken, payload, 400)
 }
+
+func TestFiberRouteContract(t *testing.T) {
+	api, _, _ := newGoogleTestApp(t)
+	token := registerFixture(t, api, "Usaha Rute", "fiber-route@example.test").AccessToken
+	cases := []struct {
+		method, path, token string
+		status              int
+	}{
+		{"HEAD", "/health", "", http.StatusOK},
+		{"HEAD", "/v1/account", token, http.StatusOK},
+		{"HEAD", "/v1/account", "", http.StatusUnauthorized},
+		{"GET", "/v1/wallets", token, http.StatusOK},
+		{"GET", "/v1/wallets/", token, http.StatusNotFound},
+		{"GET", "/v1/Wallets", token, http.StatusNotFound},
+		{"GET", "/v1/inexistent", "", http.StatusNotFound},
+		{"POST", "/v1/account", "", http.StatusMethodNotAllowed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			if got := routeStatus(t, api, tc.method, tc.path, tc.token, nil); got != tc.status {
+				t.Fatalf("status = %d, want %d", got, tc.status)
+			}
+		})
+	}
+}

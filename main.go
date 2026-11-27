@@ -87,7 +87,7 @@ func (a *app) routes(storageMode string) *fiber.App {
 	server := fiber.New(fiber.Config{
 		BodyLimit:   maxImageBytes + (64 << 10),
 		ReadTimeout: 20 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second,
-		DisableHeadAutoRegister: true,
+		CaseSensitive: true, StrictRouting: true,
 		ErrorHandler: func(c fiber.Ctx, err error) error {
 			status := fiber.StatusInternalServerError
 			var fiberErr *fiber.Error
@@ -125,8 +125,8 @@ func (a *app) routes(storageMode string) *fiber.App {
 	server.Post("/v1/auth/refresh", wrap(a.refresh))
 	server.Post("/v1/auth/logout", wrap(a.logout))
 	a.googleRoutes(server)
-	server.Use("/v1/*", a.authMiddleware)
-	server.Get("/v1/account", wrap(a.currentAccount))
+
+	server.Get("/v1/account", a.authMiddleware, wrap(a.currentAccount))
 	a.registerResources(server)
 	return server
 }
@@ -141,9 +141,6 @@ func wrap(handle func(fiber.Ctx)) fiber.Handler {
 }
 
 func (a *app) authMiddleware(c fiber.Ctx) error {
-	if strings.HasPrefix(c.Path(), "/v1/auth/") {
-		return c.Next()
-	}
 	scheme, value, ok := strings.Cut(c.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return fail(c, fiber.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")

@@ -92,7 +92,7 @@ type recapStatsResponse struct {
 
 func (a *app) registerResources(server *fiber.App) {
 	register := func(method, pattern string, handle func(c fiber.Ctx, workspace, id string)) {
-		server.Add([]string{method}, pattern, func(c fiber.Ctx) error {
+		server.Add([]string{method}, pattern, a.authMiddleware, func(c fiber.Ctx) error {
 			id := c.Params("id")
 			if id != "" && !validRecordID(id) {
 				return fail(c, fiber.StatusNotFound, "Data tidak ditemukan.")
