@@ -5,7 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/http"
+	"github.com/gofiber/fiber/v3"
+	"io"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -115,7 +116,7 @@ func testPostgresSchema(t *testing.T) *sql.DB {
 	return db
 }
 
-func registerFixture(t *testing.T, api http.Handler, businessName, email string) tokenPair {
+func registerFixture(t *testing.T, api *fiber.App, businessName, email string) tokenPair {
 	t.Helper()
 	var pair tokenPair
 	decodeResponse(t, request(t, api, "POST", "/v1/auth/register", "", map[string]string{
@@ -127,7 +128,7 @@ func registerFixture(t *testing.T, api http.Handler, businessName, email string)
 	return pair
 }
 
-func assertAccount(t *testing.T, api http.Handler, token, path, businessName string) {
+func assertAccount(t *testing.T, api *fiber.App, token, path, businessName string) {
 	t.Helper()
 	var profile map[string]string
 	decodeResponse(t, request(t, api, "GET", path, token, nil, 200), &profile)
@@ -136,7 +137,7 @@ func assertAccount(t *testing.T, api http.Handler, token, path, businessName str
 	}
 }
 
-func request(t *testing.T, api http.Handler, method, path, token string, payload any, status int) *httptest.ResponseRecorder {
+func request(t *testing.T, api *fiber.App, method, path, token string, payload any, status int) *httptest.ResponseRecorder {
 	t.Helper()
 	var encoded []byte
 	if payload != nil {
@@ -153,8 +154,18 @@ func request(t *testing.T, api http.Handler, method, path, token string, payload
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	got, err := api.Test(req, fiber.TestConfig{Timeout: 70 * time.Second})
+	if err != nil {
+		t.Fatalf("fiber test request: %v", err)
+	}
+	defer got.Body.Close()
+	body, err := io.ReadAll(got.Body)
+	if err != nil {
+		t.Fatalf("fiber test body: %v", err)
+	}
 	response := httptest.NewRecorder()
-	api.ServeHTTP(response, req)
+	response.Code = got.StatusCode
+	response.Body.Write(body)
 	if response.Code != status {
 		t.Fatalf("%s %s returned %d, want %d", method, path, response.Code, status)
 	}

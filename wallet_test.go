@@ -10,9 +10,9 @@ import (
 )
 
 type walletFixture struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Note     string `json:"note"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Note      string `json:"note"`
 	Archived  bool   `json:"archived"`
 	IsDefault bool   `json:"isDefault"`
 }
@@ -498,7 +498,6 @@ func testWalletDefaultRules(t *testing.T, store storage, storageMode string) {
 	request(t, api, "PUT", "/v1/wallets/"+replacement.ID, owner.AccessToken,
 		map[string]any{"archived": true}, 400)
 }
-
 
 func TestUpdateKeepsWalletAndType(t *testing.T) {
 	t.Run("memory", func(t *testing.T) { testUpdateKeepsWalletAndType(t, newMemoryStore(), "memory") })

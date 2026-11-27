@@ -1,11 +1,11 @@
 package main
 
 import (
-	"net/http"
+	"github.com/gofiber/fiber/v3"
 	"testing"
 )
 
-func newGoogleTestApp(t *testing.T) (http.Handler, *app, *googleFixture) {
+func newGoogleTestApp(t *testing.T) (*fiber.App, *app, *googleFixture) {
 	t.Helper()
 	t.Setenv(googleClientIDsEnv, googleFixtureClientID)
 	fixture := newGoogleFixture(t)

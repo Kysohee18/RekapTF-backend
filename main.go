@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/gofiber/fiber/v3"
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -79,71 +79,115 @@ func main() {
 	}
 
 	api := &app{store: store, secret: []byte(secret), extractor: extractor, providers: demo == "false"}
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           api.routes(storageMode),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       20 * time.Second,
-		WriteTimeout:      65 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	server := api.routes(storageMode)
 	log.Printf("API RekapTF mendengarkan di %s (penyimpanan: %s, demo: %s)", addr, storageMode, demo)
-	log.Fatal(server.ListenAndServe())
+	log.Fatal(server.Listen(addr, fiber.ListenConfig{DisableStartupMessage: true}))
 }
-
-func (a *app) routes(storageMode string) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+func (a *app) routes(storageMode string) *fiber.App {
+	server := fiber.New(fiber.Config{
+		BodyLimit:   maxImageBytes + (64 << 10),
+		ReadTimeout: 20 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second,
+		DisableHeadAutoRegister: true,
+		ErrorHandler: func(c fiber.Ctx, err error) error {
+			status := fiber.StatusInternalServerError
+			var fiberErr *fiber.Error
+			if errors.As(err, &fiberErr) {
+				status = fiberErr.Code
+			}
+			if status == fiber.StatusNotFound {
+				return fail(c, status, "Data tidak ditemukan.")
+			}
+			if status == fiber.StatusMethodNotAllowed {
+				return fail(c, status, "Metode tidak didukung.")
+			}
+			return fail(c, status, "Permintaan tidak dapat diproses.")
+		},
+	})
+	server.Use(func(c fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		c.Set("X-Content-Type-Options", "nosniff")
+		return c.Next()
+	})
+	server.Get("/health", func(c fiber.Ctx) error {
+		ctx, cancel := context.WithTimeout(c.Context(), 2*time.Second)
 		defer cancel()
 		if err := a.store.health(ctx); err != nil {
-			fail(w, http.StatusServiceUnavailable, "Penyimpanan sedang tidak tersedia.")
-			return
+			return fail(c, fiber.StatusServiceUnavailable, "Penyimpanan sedang tidak tersedia.")
 		}
 		mode := "demo"
 		if a.providers {
 			mode = "production"
 		}
-		write(w, http.StatusOK, map[string]string{"status": "ok", "mode": mode, "storage": storageMode})
+		return write(c, fiber.StatusOK, map[string]string{"status": "ok", "mode": mode, "storage": storageMode})
 	})
-	mux.HandleFunc("POST /v1/auth/register", a.register)
-	mux.HandleFunc("POST /v1/auth/login", a.login)
-	mux.HandleFunc("POST /v1/auth/refresh", a.refresh)
-	mux.HandleFunc("POST /v1/auth/logout", a.logout)
-	mux.Handle("GET /v1/account", a.auth(http.HandlerFunc(a.currentAccount)))
-	a.googleRoutes(mux)
-	a.registerResources(mux)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		mux.ServeHTTP(w, r)
-	})
+	server.Post("/v1/auth/register", wrap(a.register))
+	server.Post("/v1/auth/login", wrap(a.login))
+	server.Post("/v1/auth/refresh", wrap(a.refresh))
+	server.Post("/v1/auth/logout", wrap(a.logout))
+	a.googleRoutes(server)
+	server.Use("/v1/*", a.authMiddleware)
+	server.Get("/v1/account", wrap(a.currentAccount))
+	a.registerResources(server)
+	return server
 }
 
-func (a *app) currentAccount(w http.ResponseWriter, r *http.Request) {
-	business, err := a.store.businessByID(r.Context(), workspaceID(r))
-	switch {
-	case errors.Is(err, errNotFound):
-		fail(w, http.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
-	case err != nil:
-		fail(w, http.StatusInternalServerError, "Akun gagal dimuat. Coba lagi.")
-	default:
-		write(w, http.StatusOK, map[string]string{"businessName": business, "role": "UMKM_USER"})
+// wrap mengubah handler gaya internal menjadi handler Fiber tanpa mengubah
+// bentuk respons; seluruh handler menulis respons sendiri.
+func wrap(handle func(fiber.Ctx)) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		handle(c)
+		return nil
 	}
 }
 
-func write(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+func (a *app) authMiddleware(c fiber.Ctx) error {
+	if strings.HasPrefix(c.Path(), "/v1/auth/") {
+		return c.Next()
+	}
+	scheme, value, ok := strings.Cut(c.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return fail(c, fiber.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
+	}
+	id, err := a.parse(value, "access")
+	if err != nil {
+		return fail(c, fiber.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
+	}
+	c.Locals(identityKey{}, id)
+	return c.Next()
 }
 
-func fail(w http.ResponseWriter, status int, message string) {
-	write(w, status, map[string]string{"message": message})
+func (a *app) currentAccount(c fiber.Ctx) {
+	business, err := a.store.businessByID(c.Context(), workspaceID(c))
+	switch {
+	case errors.Is(err, errNotFound):
+		fail(c, fiber.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
+	case err != nil:
+		fail(c, fiber.StatusInternalServerError, "Akun gagal dimuat. Coba lagi.")
+	default:
+		write(c, fiber.StatusOK, map[string]string{"businessName": business, "role": "UMKM_USER"})
+	}
 }
 
-func body(w http.ResponseWriter, r *http.Request, value any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+func write(c fiber.Ctx, status int, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	data = append(data, 0x0a)
+	c.Set("Content-Type", "application/json; charset=utf-8")
+	return c.Status(status).Send(data)
+}
+
+func fail(c fiber.Ctx, status int, message string) error {
+	return write(c, status, map[string]string{"message": message})
+}
+
+func body(c fiber.Ctx, value any) error {
+	data := c.Body()
+	if len(data) > 32<<10 {
+		return fiber.ErrRequestEntityTooLarge
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	var object json.RawMessage
 	if err := decoder.Decode(&object); err != nil {
 		return err
@@ -178,6 +222,6 @@ const (
 )
 
 // failCode menyertakan kode stabil di samping pesan yang ditampilkan ke pengguna.
-func failCode(w http.ResponseWriter, status int, code, message string) {
-	write(w, status, map[string]string{"message": message, "code": code})
+func failCode(c fiber.Ctx, status int, code, message string) {
+	write(c, status, map[string]string{"message": message, "code": code})
 }

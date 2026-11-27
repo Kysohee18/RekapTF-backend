@@ -61,8 +61,8 @@ func TestPostgresWalletMigration(t *testing.T) {
 	var columns, index, trigger bool
 	for query, target := range map[string]*bool{
 		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='categories' AND column_name='type')`: &columns,
-		`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='wallets_account_default')`:                           &index,
-		`SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='rekaptf_record_projection')`:                            &trigger,
+		`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='wallets_account_default')`:                            &index,
+		`SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='rekaptf_record_projection')`:                             &trigger,
 	} {
 		if err := db.QueryRowContext(ctx, query).Scan(target); err != nil {
 			t.Fatal("inspect migrated schema:", err)

@@ -3,13 +3,17 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"github.com/gofiber/fiber/v3"
 	"image"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const supportedOCRText = "Livin’ by Mandiri\nTransfer Berhasil\nNominal: Rp125.000\nTanggal: 2026-11-22\nPengirim: Pembayar Contoh\nReferensi: DEMO-001"
@@ -104,7 +108,7 @@ func testIncomeResources(t *testing.T, store storage, storageMode string) {
 	testSavedRecapCRUDS(t, api, owner, other)
 }
 
-func testSavedRecapCRUDS(t *testing.T, api http.Handler, owner, other string) {
+func testSavedRecapCRUDS(t *testing.T, api *fiber.App, owner, other string) {
 	t.Helper()
 	const collection = "/v1/saved-recaps"
 	cfg := recapRecord{Name: "November Lama", Period: "month", From: "2026-11-01", To: "2026-11-30"}
@@ -129,14 +133,14 @@ func testSavedRecapCRUDS(t *testing.T, api http.Handler, owner, other string) {
 	assertRecordCount(t, api, collection, owner, 0)
 }
 
-func createNamedFixture(t *testing.T, api http.Handler, path, token, name string) namedRecord {
+func createNamedFixture(t *testing.T, api *fiber.App, path, token, name string) namedRecord {
 	t.Helper()
 	var item namedRecord
 	decodeResponse(t, request(t, api, "POST", path, token, namedRecord{Name: name}, 201), &item)
 	return item
 }
 
-func assertRecordCount(t *testing.T, api http.Handler, path, token string, count int) {
+func assertRecordCount(t *testing.T, api *fiber.App, path, token string, count int) {
 	t.Helper()
 	var response recordList
 	decodeResponse(t, request(t, api, "GET", path, token, nil, 200), &response)
@@ -145,7 +149,7 @@ func assertRecordCount(t *testing.T, api http.Handler, path, token string, count
 	}
 }
 
-func assertRecap(t *testing.T, api http.Handler, path, token string, amount int64, count int) {
+func assertRecap(t *testing.T, api *fiber.App, path, token string, amount int64, count int) {
 	t.Helper()
 	var response recapResponse
 	decodeResponse(t, request(t, api, "GET", path, token, nil, 200), &response)
@@ -155,7 +159,7 @@ func assertRecap(t *testing.T, api http.Handler, path, token string, amount int6
 	}
 }
 
-func confirmConcurrently(t *testing.T, api http.Handler, path, token string, fields incomeFields) string {
+func confirmConcurrently(t *testing.T, api *fiber.App, path, token string, fields incomeFields) string {
 	t.Helper()
 	payload, err := json.Marshal(fields)
 	if err != nil {
@@ -189,7 +193,7 @@ func confirmConcurrently(t *testing.T, api http.Handler, path, token string, fie
 	return id
 }
 
-func uploadPNGFixture(t *testing.T, api http.Handler, token, path string, width, height int) *httptest.ResponseRecorder {
+func uploadPNGFixture(t *testing.T, api *fiber.App, token, path string, width, height int) *httptest.ResponseRecorder {
 	t.Helper()
 	var payload bytes.Buffer
 	form := multipart.NewWriter(&payload)
@@ -210,12 +214,22 @@ func uploadPNGFixture(t *testing.T, api http.Handler, token, path string, width,
 	return response
 }
 
-func serveFixture(api http.Handler, method, path, token string, data []byte, contentType string) *httptest.ResponseRecorder {
+func serveFixture(api *fiber.App, method, path, token string, data []byte, contentType string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, bytes.NewReader(data))
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("Authorization", "Bearer "+token)
+	got, err := api.Test(request, fiber.TestConfig{Timeout: 70 * time.Second})
+	if err != nil {
+		panic(fmt.Errorf("fiber test request: %w", err))
+	}
+	defer got.Body.Close()
+	body, err := io.ReadAll(got.Body)
+	if err != nil {
+		panic(fmt.Errorf("fiber test body: %w", err))
+	}
 	response := httptest.NewRecorder()
-	api.ServeHTTP(response, request)
+	response.Code = got.StatusCode
+	response.Body.Write(body)
 	return response
 }
 

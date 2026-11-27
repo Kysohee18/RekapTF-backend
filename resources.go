@@ -4,8 +4,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/gofiber/fiber/v3"
 	"math"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -90,56 +90,58 @@ type recapStatsResponse struct {
 	WalletID     string            `json:"walletId,omitempty"`
 }
 
-func (a *app) registerResources(mux *http.ServeMux) {
-	bind := func(pattern string, handle func(http.ResponseWriter, *http.Request, string, string)) {
-		mux.Handle(pattern, a.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.PathValue("id")
+func (a *app) registerResources(server *fiber.App) {
+	register := func(method, pattern string, handle func(c fiber.Ctx, workspace, id string)) {
+		server.Add([]string{method}, pattern, func(c fiber.Ctx) error {
+			id := c.Params("id")
 			if id != "" && !validRecordID(id) {
-				fail(w, http.StatusNotFound, "Data tidak ditemukan.")
-				return
+				return fail(c, fiber.StatusNotFound, "Data tidak ditemukan.")
 			}
-			handle(w, r, workspaceID(r), id)
-		})))
+			handle(c, workspaceID(c), id)
+			return nil
+		})
 	}
 	for _, resource := range []struct{ path, kind string }{
 		{"drafts", "draft"}, {"transactions", "transaction"}, {"categories", "category"},
 		{"payers", "payer"}, {"wallets", "wallet"}, {"saved-recaps", "savedRecap"},
 	} {
 		path := "/v1/" + resource.path
-		item := path + "/{id}"
-		bind("GET "+path, func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-			a.list(w, r, workspace, resource.kind)
+		item := path + "/:id"
+		register(fiber.MethodGet, path, func(c fiber.Ctx, workspace, _ string) {
+			a.list(c, workspace, resource.kind)
 		})
 		if resource.kind != "transaction" && resource.kind != "draft" {
-			bind("POST "+path, func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-				a.save(w, r, workspace, resource.kind, "")
+			register(fiber.MethodPost, path, func(c fiber.Ctx, workspace, _ string) {
+				a.save(c, workspace, resource.kind, "")
 			})
 		}
-		bind("GET "+item, func(w http.ResponseWriter, r *http.Request, workspace, id string) {
-			a.get(w, r, workspace, resource.kind, id)
+		register(fiber.MethodGet, item, func(c fiber.Ctx, workspace, id string) {
+			a.get(c, workspace, resource.kind, id)
 		})
-		bind("PUT "+item, func(w http.ResponseWriter, r *http.Request, workspace, id string) {
-			a.save(w, r, workspace, resource.kind, id)
+		register(fiber.MethodPut, item, func(c fiber.Ctx, workspace, id string) {
+			a.save(c, workspace, resource.kind, id)
 		})
-		bind("DELETE "+item, func(w http.ResponseWriter, r *http.Request, workspace, id string) {
-			a.remove(w, r, workspace, resource.kind, id)
+		register(fiber.MethodDelete, item, func(c fiber.Ctx, workspace, id string) {
+			a.remove(c, workspace, resource.kind, id)
 		})
 	}
-	bind("POST /v1/drafts/extract", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-		a.extract(w, r, workspace)
+	register(fiber.MethodPost, "/v1/drafts/extract", func(c fiber.Ctx, workspace, _ string) {
+		a.extract(c, workspace)
 	})
-	bind("POST /v1/drafts/extract-text", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-		a.extractText(w, r, workspace)
+	register(fiber.MethodPost, "/v1/drafts/extract-text", func(c fiber.Ctx, workspace, _ string) {
+		a.extractText(c, workspace)
 	})
-	bind("POST /v1/drafts/{id}/confirm", a.confirm)
-	bind("POST /v1/transactions", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-		a.save(w, r, workspace, "transaction", "")
+	register(fiber.MethodPost, "/v1/drafts/:id/confirm", func(c fiber.Ctx, workspace, id string) {
+		a.confirm(c, workspace, id)
 	})
-	bind("GET /v1/recap", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-		a.recap(w, r, workspace)
+	register(fiber.MethodPost, "/v1/transactions", func(c fiber.Ctx, workspace, _ string) {
+		a.save(c, workspace, "transaction", "")
 	})
-	bind("GET /v1/recap/stats", func(w http.ResponseWriter, r *http.Request, workspace, _ string) {
-		a.recapStats(w, r, workspace)
+	register(fiber.MethodGet, "/v1/recap", func(c fiber.Ctx, workspace, _ string) {
+		a.recap(c, workspace)
+	})
+	register(fiber.MethodGet, "/v1/recap/stats", func(c fiber.Ctx, workspace, _ string) {
+		a.recapStats(c, workspace)
 	})
 }
 
@@ -151,33 +153,32 @@ func validRecordID(value string) bool {
 	return err == nil
 }
 
-func (a *app) list(w http.ResponseWriter, r *http.Request, workspace, kind string) {
-	query := r.URL.Query()
-	q := strings.TrimSpace(query.Get("q"))
+func (a *app) list(c fiber.Ctx, workspace, kind string) {
+	q := strings.TrimSpace(c.Query("q"))
 	if !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
-		fail(w, http.StatusBadRequest, "Kata kunci tidak valid.")
+		fail(c, fiber.StatusBadRequest, "Kata kunci tidak valid.")
 		return
 	}
 	q = strings.ToLower(q)
 	from, to := "", ""
 	if kind == "transaction" {
-		from, to = query.Get("from"), query.Get("to")
+		from, to = c.Query("from"), c.Query("to")
 		if err := validRange(from, to, false); err != nil {
-			recordError(w, err, "Data gagal dimuat.")
+			recordError(c, err, "Data gagal dimuat.")
 			return
 		}
 	}
-	items, err := a.find(r, workspace, kind, from, to)
+	items, err := a.find(c, workspace, kind, from, to)
 	if err != nil {
-		recordError(w, err, "Data gagal dimuat.")
+		recordError(c, err, "Data gagal dimuat.")
 		return
 	}
 	if q != "" {
 		var matchingNames map[string]bool
 		if kind == "draft" || kind == "transaction" {
-			matchingNames, err = a.matchLinkedNames(r, workspace, q)
+			matchingNames, err = a.matchLinkedNames(c, workspace, q)
 			if err != nil {
-				recordError(w, err, "Data gagal dimuat.")
+				recordError(c, err, "Data gagal dimuat.")
 				return
 			}
 		}
@@ -189,12 +190,12 @@ func (a *app) list(w http.ResponseWriter, r *http.Request, workspace, kind strin
 		}
 		items = filtered
 	}
-	write(w, http.StatusOK, recordList{items})
+	write(c, fiber.StatusOK, recordList{items})
 }
 
-func (a *app) find(r *http.Request, workspace, kind, from, to string) ([]json.RawMessage, error) {
+func (a *app) find(c fiber.Ctx, workspace, kind, from, to string) ([]json.RawMessage, error) {
 	var items []json.RawMessage
-	err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
+	err := a.store.records(c.Context(), workspace, false, func(s recordStore) error {
 		var err error
 		items, err = s.list(kind, from, to)
 		return err
@@ -202,9 +203,9 @@ func (a *app) find(r *http.Request, workspace, kind, from, to string) ([]json.Ra
 	return items, err
 }
 
-func (a *app) matchLinkedNames(r *http.Request, workspace, q string) (map[string]bool, error) {
+func (a *app) matchLinkedNames(c fiber.Ctx, workspace, q string) (map[string]bool, error) {
 	names := make(map[string]bool)
-	err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
+	err := a.store.records(c.Context(), workspace, false, func(s recordStore) error {
 		for _, kind := range []string{"category", "payer"} {
 			items, err := s.list(kind, "", "")
 			if err != nil {
@@ -266,24 +267,24 @@ func recordMatches(kind string, data json.RawMessage, query string, matchingName
 	return false
 }
 
-func (a *app) get(w http.ResponseWriter, r *http.Request, workspace, kind, id string) {
+func (a *app) get(c fiber.Ctx, workspace, kind, id string) {
 	var record storedRecord
-	err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
+	err := a.store.records(c.Context(), workspace, false, func(s recordStore) error {
 		var err error
 		record, err = s.get(kind, id)
 		return err
 	})
 	if err != nil {
-		recordError(w, err, "Data gagal dimuat.")
+		recordError(c, err, "Data gagal dimuat.")
 		return
 	}
-	write(w, http.StatusOK, record.data)
+	write(c, fiber.StatusOK, record.data)
 }
 
-func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id string) {
+func (a *app) save(c fiber.Ctx, workspace, kind, id string) {
 	var input json.RawMessage
-	if err := body(w, r, &input); err != nil {
-		fail(w, http.StatusBadRequest, "Data tidak valid.")
+	if err := body(c, &input); err != nil {
+		fail(c, fiber.StatusBadRequest, "Data tidak valid.")
 		return
 	}
 	updating := id != ""
@@ -296,14 +297,14 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 			RequestID string `json:"requestId"`
 		}
 		if json.Unmarshal(input, &operation) != nil || !validRecordID(operation.RequestID) {
-			fail(w, http.StatusBadRequest, "Identitas pencatatan manual tidak valid.")
+			fail(c, fiber.StatusBadRequest, "Identitas pencatatan manual tidak valid.")
 			return
 		}
 		id = strings.ToLower(operation.RequestID)
 	}
 	var data json.RawMessage
 	replayed := false
-	err := a.store.records(r.Context(), workspace, true, func(s recordStore) error {
+	err := a.store.records(c.Context(), workspace, true, func(s recordStore) error {
 		var previous storedRecord
 		if manualCreate {
 			existing, err := s.get(kind, id)
@@ -375,14 +376,14 @@ func (a *app) save(w http.ResponseWriter, r *http.Request, workspace, kind, id s
 		return s.insert(kind, id, data, "")
 	})
 	if err != nil {
-		recordError(w, err, "Data gagal disimpan.")
+		recordError(c, err, "Data gagal disimpan.")
 		return
 	}
-	status := http.StatusCreated
+	status := fiber.StatusCreated
 	if updating || replayed {
-		status = http.StatusOK
+		status = fiber.StatusOK
 	}
-	write(w, status, data)
+	write(c, status, data)
 }
 
 func readRecord(input json.RawMessage, s recordStore, kind, id string, previous json.RawMessage) (any, error) {
@@ -704,36 +705,36 @@ func validateCategoryType(s recordStore, v incomeFields) error {
 	return nil
 }
 
-func (a *app) remove(w http.ResponseWriter, r *http.Request, workspace, kind, id string) {
-	err := a.store.records(r.Context(), workspace, true, func(s recordStore) error {
+func (a *app) remove(c fiber.Ctx, workspace, kind, id string) {
+	err := a.store.records(c.Context(), workspace, true, func(s recordStore) error {
 		if kind == "wallet" {
 			return archiveWallet(s, id)
 		}
 		return s.remove(kind, id)
 	})
 	if err != nil {
-		recordError(w, err, "Data gagal dihapus.")
+		recordError(c, err, "Data gagal dihapus.")
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	c.SendStatus(fiber.StatusNoContent)
 }
 
-func (a *app) confirm(w http.ResponseWriter, r *http.Request, workspace, id string) {
+func (a *app) confirm(c fiber.Ctx, workspace, id string) {
 	var fields incomeFields
-	if err := body(w, r, &fields); err != nil {
-		fail(w, http.StatusBadRequest, "Periksa kembali data pemasukan.")
+	if err := body(c, &fields); err != nil {
+		fail(c, fiber.StatusBadRequest, "Periksa kembali data pemasukan.")
 		return
 	}
 	var result json.RawMessage
-	status := http.StatusCreated
-	err := a.store.records(r.Context(), workspace, true, func(s recordStore) error {
+	status := fiber.StatusCreated
+	err := a.store.records(c.Context(), workspace, true, func(s recordStore) error {
 		previous, err := s.get("draft", id)
 		if err != nil {
 			return err
 		}
 		if len(previous.confirmation) > 0 {
 			result = previous.confirmation
-			status = http.StatusOK
+			status = fiber.StatusOK
 			return nil
 		}
 		var draft incomeRecord
@@ -781,30 +782,30 @@ func (a *app) confirm(w http.ResponseWriter, r *http.Request, workspace, id stri
 		return s.update("draft", id, data, result)
 	})
 	if err != nil {
-		recordError(w, err, "Pemasukan gagal disimpan.")
+		recordError(c, err, "Pemasukan gagal disimpan.")
 		return
 	}
-	write(w, status, result)
+	write(c, status, result)
 }
 
-func (a *app) recapItems(r *http.Request, workspace string) ([]json.RawMessage, string, error) {
-	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+func (a *app) recapItems(c fiber.Ctx, workspace string) ([]json.RawMessage, string, error) {
+	from, to := c.Query("from"), c.Query("to")
 	if err := validRange(from, to, true); err != nil {
 		return nil, "", err
 	}
-	walletID := strings.TrimSpace(r.URL.Query().Get("walletId"))
+	walletID := strings.TrimSpace(c.Query("walletId"))
 	if walletID != "" {
 		if !validRecordID(walletID) {
 			return nil, "", validationError("Dompet rekap tidak valid.")
 		}
-		if err := a.store.records(r.Context(), workspace, false, func(s recordStore) error {
+		if err := a.store.records(c.Context(), workspace, false, func(s recordStore) error {
 			_, err := s.get("wallet", walletID)
 			return err
 		}); err != nil {
 			return nil, "", err
 		}
 	}
-	items, err := a.find(r, workspace, "transaction", from, to)
+	items, err := a.find(c, workspace, "transaction", from, to)
 	if err != nil {
 		return nil, "", err
 	}
@@ -832,10 +833,10 @@ func addAmount(total *int64, value int64) bool {
 	return true
 }
 
-func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
-	items, walletID, err := a.recapItems(r, workspace)
+func (a *app) recap(c fiber.Ctx, workspace string) {
+	items, walletID, err := a.recapItems(c, workspace)
 	if err != nil {
-		recordError(w, err, "Rekap gagal dimuat.")
+		recordError(c, err, "Rekap gagal dimuat.")
 		return
 	}
 	incomeItems := make([]json.RawMessage, 0, len(items))
@@ -843,25 +844,25 @@ func (a *app) recap(w http.ResponseWriter, r *http.Request, workspace string) {
 	for _, item := range items {
 		var value incomeFields
 		if err := json.Unmarshal(item, &value); err != nil {
-			fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
+			fail(c, fiber.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
 			return
 		}
 		if value.Type == "expense" {
 			continue
 		}
 		if !addAmount(&total, value.Amount) {
-			fail(w, http.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
+			fail(c, fiber.StatusInternalServerError, "Total pemasukan tidak dapat dihitung.")
 			return
 		}
 		incomeItems = append(incomeItems, item)
 	}
-	write(w, http.StatusOK, recapResponse{r.URL.Query().Get("from"), r.URL.Query().Get("to"), total, walletID, len(incomeItems), incomeItems})
+	write(c, fiber.StatusOK, recapResponse{c.Query("from"), c.Query("to"), total, walletID, len(incomeItems), incomeItems})
 }
 
-func (a *app) recapStats(w http.ResponseWriter, r *http.Request, workspace string) {
-	items, walletID, err := a.recapItems(r, workspace)
+func (a *app) recapStats(c fiber.Ctx, workspace string) {
+	items, walletID, err := a.recapItems(c, workspace)
 	if err != nil {
-		recordError(w, err, "Statistik rekap gagal dimuat.")
+		recordError(c, err, "Statistik rekap gagal dimuat.")
 		return
 	}
 	var income, expense int64
@@ -869,25 +870,25 @@ func (a *app) recapStats(w http.ResponseWriter, r *http.Request, workspace strin
 	for _, item := range items {
 		var value incomeFields
 		if err := json.Unmarshal(item, &value); err != nil {
-			fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+			fail(c, fiber.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
 			return
 		}
 		if value.Type == "expense" {
 			if !addAmount(&expense, value.Amount) {
-				fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+				fail(c, fiber.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
 				return
 			}
 			expenseCount++
 			continue
 		}
 		if !addAmount(&income, value.Amount) {
-			fail(w, http.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
+			fail(c, fiber.StatusInternalServerError, "Statistik rekap tidak dapat dihitung.")
 			return
 		}
 		incomeCount++
 	}
-	write(w, http.StatusOK, recapStatsResponse{
-		From: r.URL.Query().Get("from"), To: r.URL.Query().Get("to"),
+	write(c, fiber.StatusOK, recapStatsResponse{
+		From: c.Query("from"), To: c.Query("to"),
 		Income: income, Expense: expense, Net: income - expense,
 		Count: len(items), IncomeCount: incomeCount, ExpenseCount: expenseCount,
 		Items: items, WalletID: walletID,
@@ -911,20 +912,20 @@ func validRange(from, to string, required bool) error {
 	return nil
 }
 
-func recordError(w http.ResponseWriter, err error, message string) {
+func recordError(c fiber.Ctx, err error, message string) {
 	var validation validationError
 	switch {
 	case errors.As(err, &validation):
-		fail(w, http.StatusBadRequest, validation.Error())
+		fail(c, fiber.StatusBadRequest, validation.Error())
 	case errors.Is(err, errNotFound):
-		fail(w, http.StatusNotFound, "Data tidak ditemukan.")
+		fail(c, fiber.StatusNotFound, "Data tidak ditemukan.")
 	case errors.Is(err, errConverted):
-		fail(w, http.StatusConflict, "Draf sudah menjadi pemasukan.")
+		fail(c, fiber.StatusConflict, "Draf sudah menjadi pemasukan.")
 	case errors.Is(err, errConflict):
-		fail(w, http.StatusConflict, "Data masih dipakai pada draf atau pemasukan.")
+		fail(c, fiber.StatusConflict, "Data masih dipakai pada draf atau pemasukan.")
 	case errors.Is(err, errInvalidLink):
-		fail(w, http.StatusBadRequest, "Kategori atau sumber pembayar tidak ditemukan.")
+		fail(c, fiber.StatusBadRequest, "Kategori atau sumber pembayar tidak ditemukan.")
 	default:
-		fail(w, http.StatusInternalServerError, message)
+		fail(c, fiber.StatusInternalServerError, message)
 	}
 }

@@ -172,3 +172,24 @@ func TestTextEndpointForwardsOnlyRelevantOCR(t *testing.T) {
 func providerResponse(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
 }
+
+func TestConfiguredExtractorRequiresOnlyDeepSeek(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("BAIDU_OCR_API_KEY", "")
+	t.Setenv("BAIDU_OCR_SECRET_KEY", "")
+	if configuredExtractor() != nil {
+		t.Fatal("tanpa DeepSeek, extractor harus nil")
+	}
+	t.Setenv("DEEPSEEK_API_KEY", "fixture-deepseek")
+	if extractor := configuredExtractor(); extractor == nil {
+		t.Fatal("DeepSeek saja harus cukup untuk OCR teks")
+	}
+	t.Setenv("BAIDU_OCR_API_KEY", "fixture-baidu")
+	if configuredExtractor() == nil {
+		t.Fatal("Baidu tanpa secret boleh diabaikan")
+	}
+	t.Setenv("BAIDU_OCR_SECRET_KEY", "fixture-secret")
+	if configuredExtractor() == nil {
+		t.Fatal("Baidu lengkap harus diterima")
+	}
+}

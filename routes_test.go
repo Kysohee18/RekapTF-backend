@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"github.com/gofiber/fiber/v3"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // androidRoutes adalah rute yang dipanggil RekapRepository dari aplikasi Android.
@@ -20,7 +23,7 @@ var androidRoutes = []struct{ method, path string }{
 	{"GET", "/v1/saved-recaps"},
 }
 
-func routeStatus(t *testing.T, api http.Handler, method, path, token string, payload any) int {
+func routeStatus(t *testing.T, api *fiber.App, method, path, token string, payload any) int {
 	t.Helper()
 	var body []byte
 	if payload != nil {
@@ -35,9 +38,12 @@ func routeStatus(t *testing.T, api http.Handler, method, path, token string, pay
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	recorder := httptest.NewRecorder()
-	api.ServeHTTP(recorder, req)
-	return recorder.Code
+	got, err := api.Test(req, fiber.TestConfig{Timeout: 70 * time.Second})
+	if err != nil {
+		panic(fmt.Errorf("fiber test request: %w", err))
+	}
+	defer got.Body.Close()
+	return got.StatusCode
 }
 
 // Rute bisnis yang dipakai Android harus terdaftar dan hanya melayani sesi bertoken.

@@ -1,11 +1,10 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"net/http"
+	"github.com/gofiber/fiber/v3"
 	"net/mail"
 	"strings"
 	"time"
@@ -41,8 +40,9 @@ type refreshInput struct {
 
 type identityKey struct{}
 
-func workspaceID(r *http.Request) string {
-	return r.Context().Value(identityKey{}).(string)
+func workspaceID(c fiber.Ctx) string {
+	id, _ := c.Locals(identityKey{}).(string)
+	return id
 }
 
 func (a *app) sign(id, kind string, lifetime time.Duration) (string, error) {
@@ -85,14 +85,14 @@ func (a *app) tokens(id, business string) (tokenPair, error) {
 	return tokenPair{access, refresh, business}, nil
 }
 
-func (a *app) register(w http.ResponseWriter, r *http.Request) {
+func (a *app) register(c fiber.Ctx) {
 	var input struct {
 		Business string `json:"businessName"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := body(w, r, &input); err != nil {
-		fail(w, http.StatusBadRequest, "Data pendaftaran tidak valid.")
+	if err := body(c, &input); err != nil {
+		fail(c, fiber.StatusBadRequest, "Data pendaftaran tidak valid.")
 		return
 	}
 	business := strings.TrimSpace(input.Business)
@@ -100,117 +100,101 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 	parsed, err := mail.ParseAddress(email)
 	if business == "" || utf8.RuneCountInString(business) > 120 || len(email) > 254 ||
 		err != nil || parsed.Address != email || utf8.RuneCountInString(input.Password) < 8 || len(input.Password) > 72 {
-		fail(w, http.StatusBadRequest, "Isi nama usaha, email yang valid, dan kata sandi minimal 8 karakter (maksimal 72 byte).")
+		fail(c, fiber.StatusBadRequest, "Isi nama usaha, email yang valid, dan kata sandi minimal 8 karakter (maksimal 72 byte).")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
+		fail(c, fiber.StatusInternalServerError, "Akun gagal dibuat.")
 		return
 	}
 	id := newID()
 	pair, err := a.tokens(id, business)
 	if err == nil {
-		err = a.store.registerWithWallet(r.Context(), account{id, business, email, string(hash)}, tokenHash(pair.RefreshToken), walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}, "", "")
+		err = a.store.registerWithWallet(c.Context(), account{id, business, email, string(hash)}, tokenHash(pair.RefreshToken), walletRecord{ID: newID(), Name: "Dompet utama", IsDefault: true}, "", "")
 	}
 	switch {
 	case errors.Is(err, errConflict):
-		fail(w, http.StatusConflict, "Email sudah terdaftar.")
+		fail(c, fiber.StatusConflict, "Email sudah terdaftar.")
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "Akun gagal dibuat.")
+		fail(c, fiber.StatusInternalServerError, "Akun gagal dibuat.")
 	default:
-		write(w, http.StatusCreated, pair)
+		write(c, fiber.StatusCreated, pair)
 	}
 }
 
-func (a *app) login(w http.ResponseWriter, r *http.Request) {
+func (a *app) login(c fiber.Ctx) {
 	var input struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := body(w, r, &input); err != nil || len(input.Email) > 254 || len(input.Password) > 72 {
-		fail(w, http.StatusBadRequest, "Data masuk tidak valid.")
+	if err := body(c, &input); err != nil || len(input.Email) > 254 || len(input.Password) > 72 {
+		fail(c, fiber.StatusBadRequest, "Data masuk tidak valid.")
 		return
 	}
-	entry, err := a.store.accountByEmail(r.Context(), strings.ToLower(strings.TrimSpace(input.Email)))
+	entry, err := a.store.accountByEmail(c.Context(), strings.ToLower(strings.TrimSpace(input.Email)))
 	if errors.Is(err, errNotFound) {
 		// Do comparable password work even when no email matches.
 		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(input.Password))
-		fail(w, http.StatusUnauthorized, "Email atau kata sandi salah.")
+		fail(c, fiber.StatusUnauthorized, "Email atau kata sandi salah.")
 		return
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		fail(c, fiber.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(entry.PasswordHash), []byte(input.Password)) != nil {
-		fail(w, http.StatusUnauthorized, "Email atau kata sandi salah.")
+		fail(c, fiber.StatusUnauthorized, "Email atau kata sandi salah.")
 		return
 	}
 	pair, err := a.tokens(entry.ID, entry.Business)
 	if err == nil {
-		err = a.store.setRefresh(r.Context(), entry.ID, tokenHash(pair.RefreshToken))
+		err = a.store.setRefresh(c.Context(), entry.ID, tokenHash(pair.RefreshToken))
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
+		fail(c, fiber.StatusInternalServerError, "Tidak dapat masuk. Coba lagi.")
 		return
 	}
-	write(w, http.StatusOK, pair)
+	write(c, fiber.StatusOK, pair)
 }
 
-func (a *app) refresh(w http.ResponseWriter, r *http.Request) {
+func (a *app) refresh(c fiber.Ctx) {
 	var input refreshInput
-	if err := body(w, r, &input); err != nil {
-		fail(w, http.StatusBadRequest, "Token sesi tidak valid.")
+	if err := body(c, &input); err != nil {
+		fail(c, fiber.StatusBadRequest, "Token sesi tidak valid.")
 		return
 	}
 	id, err := a.parse(input.RefreshToken, "refresh")
 	if err != nil {
-		fail(w, http.StatusUnauthorized, "Sesi berakhir. Silakan masuk kembali.")
+		fail(c, fiber.StatusUnauthorized, "Sesi berakhir. Silakan masuk kembali.")
 		return
 	}
 	pair, err := a.tokens(id, "")
 	if err == nil {
-		pair.BusinessName, err = a.store.rotateRefresh(r.Context(), id, tokenHash(input.RefreshToken), tokenHash(pair.RefreshToken))
+		pair.BusinessName, err = a.store.rotateRefresh(c.Context(), id, tokenHash(input.RefreshToken), tokenHash(pair.RefreshToken))
 	}
 	switch {
 	case errors.Is(err, errNotFound):
-		fail(w, http.StatusUnauthorized, "Sesi berakhir. Silakan masuk kembali.")
+		fail(c, fiber.StatusUnauthorized, "Sesi berakhir. Silakan masuk kembali.")
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "Sesi gagal diperbarui. Coba lagi.")
+		fail(c, fiber.StatusInternalServerError, "Sesi gagal diperbarui. Coba lagi.")
 	default:
-		write(w, http.StatusOK, pair)
+		write(c, fiber.StatusOK, pair)
 	}
 }
 
-func (a *app) logout(w http.ResponseWriter, r *http.Request) {
+func (a *app) logout(c fiber.Ctx) {
 	var input refreshInput
-	if err := body(w, r, &input); err != nil {
-		fail(w, http.StatusBadRequest, "Token sesi tidak valid.")
+	if err := body(c, &input); err != nil {
+		fail(c, fiber.StatusBadRequest, "Token sesi tidak valid.")
 		return
 	}
 	id, err := a.parse(input.RefreshToken, "refresh")
 	if err == nil {
-		if err := a.store.revokeRefresh(r.Context(), id, tokenHash(input.RefreshToken)); err != nil {
-			fail(w, http.StatusInternalServerError, "Sesi gagal diakhiri. Coba lagi.")
+		if err := a.store.revokeRefresh(c.Context(), id, tokenHash(input.RefreshToken)); err != nil {
+			fail(c, fiber.StatusInternalServerError, "Sesi gagal diakhiri. Coba lagi.")
 			return
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *app) auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-		if !ok || !strings.EqualFold(scheme, "Bearer") {
-			fail(w, http.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
-			return
-		}
-		id, err := a.parse(value, "access")
-		if err != nil {
-			fail(w, http.StatusUnauthorized, "Sesi tidak valid. Silakan masuk kembali.")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
-	})
+	c.SendStatus(fiber.StatusNoContent)
 }

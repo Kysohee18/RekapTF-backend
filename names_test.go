@@ -1,7 +1,7 @@
 package main
 
 import (
-	"net/http"
+	"github.com/gofiber/fiber/v3"
 	"testing"
 )
 
@@ -71,7 +71,7 @@ func testNamedResources(t *testing.T, store storage, storageMode string) {
 	}
 }
 
-func assertNamedList(t *testing.T, api http.Handler, path, token string, want []namedRecord) {
+func assertNamedList(t *testing.T, api *fiber.App, path, token string, want []namedRecord) {
 	t.Helper()
 	var got struct {
 		Items []namedRecord

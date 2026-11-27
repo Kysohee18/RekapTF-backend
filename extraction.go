@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/gofiber/fiber/v3"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -60,45 +61,44 @@ func (demoExtractor) extractText(context.Context, []string) (incomeFields, error
 	return demoIncome(), nil
 }
 
-func (a *app) extract(w http.ResponseWriter, r *http.Request, workspace string) {
+func (a *app) extract(c fiber.Ctx, workspace string) {
 	if a.extractor == nil {
-		fail(w, http.StatusServiceUnavailable, "Layanan ekstraksi belum dikonfigurasi.")
+		fail(c, fiber.StatusServiceUnavailable, "Layanan ekstraksi belum dikonfigurasi.")
 		return
 	}
-	imageBytes, status, message := readImage(w, r)
+	imageBytes, status, message := readImage(c)
 	if status != 0 {
-		fail(w, status, message)
+		fail(c, status, message)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), 50*time.Second)
 	defer cancel()
 	fields, err := a.extractor.extract(ctx, imageBytes)
-	a.saveExtractedDraft(w, ctx, workspace, fields, err)
+	a.saveExtractedDraft(c, ctx, workspace, fields, err)
 }
 
-func (a *app) extractText(w http.ResponseWriter, r *http.Request, workspace string) {
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+func (a *app) extractText(c fiber.Ctx, workspace string) {
+	contentType, _, err := mime.ParseMediaType(c.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
-		fail(w, http.StatusUnsupportedMediaType, "Kirim teks OCR dalam format JSON.")
+		fail(c, fiber.StatusUnsupportedMediaType, "Kirim teks OCR dalam format JSON.")
 		return
 	}
 	var fields map[string]json.RawMessage
-	if err := body(w, r, &fields); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			fail(w, http.StatusRequestEntityTooLarge, "Teks OCR terlalu panjang.")
+	if err := body(c, &fields); err != nil {
+		if errors.Is(err, fiber.ErrRequestEntityTooLarge) {
+			fail(c, fiber.StatusRequestEntityTooLarge, "Teks OCR terlalu panjang.")
 		} else {
-			fail(w, http.StatusBadRequest, "Kirim teks OCR dalam kolom text.")
+			fail(c, fiber.StatusBadRequest, "Kirim teks OCR dalam kolom text.")
 		}
 		return
 	}
 	var rawText string
 	if len(fields) != 1 || json.Unmarshal(fields["text"], &rawText) != nil || strings.ContainsRune(rawText, 0) {
-		fail(w, http.StatusBadRequest, "Kirim hanya teks OCR dalam kolom text.")
+		fail(c, fiber.StatusBadRequest, "Kirim hanya teks OCR dalam kolom text.")
 		return
 	}
 	if len(rawText) > maxOCRTextBytes {
-		fail(w, http.StatusRequestEntityTooLarge, "Teks OCR maksimal 8 KiB.")
+		fail(c, fiber.StatusRequestEntityTooLarge, "Teks OCR maksimal 8 KiB.")
 		return
 	}
 	lines := strings.Split(strings.TrimSpace(rawText), "\n")
@@ -106,22 +106,22 @@ func (a *app) extractText(w http.ResponseWriter, r *http.Request, workspace stri
 		lines[i] = strings.TrimSpace(lines[i])
 	}
 	if len(lines) == 1 && lines[0] == "" {
-		fail(w, http.StatusBadRequest, "Teks OCR masih kosong.")
+		fail(c, fiber.StatusBadRequest, "Teks OCR masih kosong.")
 		return
 	}
 	selected, err := relevantLines(lines)
 	if err != nil {
-		a.saveExtractedDraft(w, r.Context(), workspace, incomeFields{}, err)
+		a.saveExtractedDraft(c, c.Context(), workspace, incomeFields{}, err)
 		return
 	}
 	if a.extractor == nil {
-		fail(w, http.StatusServiceUnavailable, "Layanan ekstraksi belum dikonfigurasi.")
+		fail(c, fiber.StatusServiceUnavailable, "Layanan ekstraksi belum dikonfigurasi.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), 20*time.Second)
 	defer cancel()
 	candidate, err := a.extractor.extractText(ctx, selected)
-	a.saveExtractedDraft(w, ctx, workspace, candidate, err)
+	a.saveExtractedDraft(c, ctx, workspace, candidate, err)
 }
 
 func supportedEvidence(all string, lines []string) bool {
@@ -135,27 +135,27 @@ func supportedEvidence(all string, lines []string) bool {
 	return len(receiptPattern.FindAllString(all, -1)) >= 2 && amountPattern.MatchString(all)
 }
 
-func (a *app) saveExtractedDraft(w http.ResponseWriter, ctx context.Context, workspace string, fields incomeFields, err error) {
+func (a *app) saveExtractedDraft(c fiber.Ctx, ctx context.Context, workspace string, fields incomeFields, err error) {
 	if err != nil {
 		switch {
 		case errors.Is(err, errNoText):
-			fail(w, http.StatusUnprocessableEntity, "Teks pada gambar tidak terbaca. Pilih bukti transfer yang lebih jelas.")
+			fail(c, fiber.StatusUnprocessableEntity, "Teks pada gambar tidak terbaca. Pilih bukti transfer yang lebih jelas.")
 		case errors.Is(err, errUnsupportedEvidence):
-			fail(w, http.StatusUnprocessableEntity, "Pilih bukti transfer berhasil atau struk belanja yang jelas.")
+			fail(c, fiber.StatusUnprocessableEntity, "Pilih bukti transfer berhasil atau struk belanja yang jelas.")
 		case errors.Is(err, errLargeImage):
-			fail(w, http.StatusRequestEntityTooLarge, "Gambar terlalu besar untuk diproses. Pilih gambar yang lebih kecil.")
+			fail(c, fiber.StatusRequestEntityTooLarge, "Gambar terlalu besar untuk diproses. Pilih gambar yang lebih kecil.")
 		case errors.Is(err, errImageNotConfigured):
-			fail(w, http.StatusServiceUnavailable, "Baidu OCR belum dikonfigurasi.")
+			fail(c, fiber.StatusServiceUnavailable, "Baidu OCR belum dikonfigurasi.")
 		case errors.Is(err, errStructure):
-			fail(w, http.StatusBadGateway, "DeepSeek gagal menyusun hasil OCR. Coba lagi.")
+			fail(c, fiber.StatusBadGateway, "DeepSeek gagal menyusun hasil OCR. Coba lagi.")
 		default:
-			fail(w, http.StatusBadGateway, "Baidu OCR gagal membaca bukti. Coba lagi.")
+			fail(c, fiber.StatusBadGateway, "Baidu OCR gagal membaca bukti. Coba lagi.")
 		}
 		return
 	}
 	fields.Source = sourceLivin
 	if err := fields.clean(true); err != nil {
-		fail(w, http.StatusBadGateway, "Hasil DeepSeek tidak valid. Coba lagi.")
+		fail(c, fiber.StatusBadGateway, "Hasil DeepSeek tidak valid. Coba lagi.")
 		return
 	}
 	draft := incomeRecord{ID: newID(), incomeFields: fields, Status: "draft"}
@@ -166,41 +166,52 @@ func (a *app) saveExtractedDraft(w http.ResponseWriter, ctx context.Context, wor
 		})
 	}
 	if err != nil {
-		recordError(w, err, "Draf gagal disimpan.")
+		recordError(c, err, "Draf gagal disimpan.")
 		return
 	}
-	write(w, http.StatusCreated, draft)
+	write(c, fiber.StatusCreated, draft)
 }
 
-func readImage(w http.ResponseWriter, r *http.Request) ([]byte, int, string) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes+(64<<10))
-	reader, err := r.MultipartReader()
+func readImage(c fiber.Ctx) ([]byte, int, string) {
+	if !strings.HasPrefix(strings.ToLower(c.Get("Content-Type")), "multipart/form-data") {
+		return nil, fiber.StatusBadRequest, "Kirim satu gambar bukti transfer."
+	}
+	form, err := c.MultipartForm()
 	if err != nil {
-		return nil, http.StatusBadRequest, "Kirim satu gambar bukti transfer."
+		if errors.Is(err, fiber.ErrRequestEntityTooLarge) {
+			return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
+		}
+		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
 	}
-	part, err := reader.NextRawPart()
+	if len(form.File) != 1 {
+		return nil, fiber.StatusBadRequest, "Kirim satu gambar bukti transfer."
+	}
+	files := form.File["image"]
+	if len(files) != 1 || files[0].Filename == "" {
+		return nil, fiber.StatusBadRequest, "Pilih gambar bukti transfer."
+	}
+	header := files[0]
+	if header.Size > maxImageBytes {
+		return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
+	}
+	file, err := header.Open()
 	if err != nil {
-		return nil, http.StatusBadRequest, "Foto tidak dapat dibaca."
+		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
 	}
-	if part.FormName() != "image" || part.FileName() == "" {
-		return nil, http.StatusBadRequest, "Pilih gambar bukti transfer."
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxImageBytes+1))
+	if err != nil {
+		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
 	}
-	data, err := io.ReadAll(io.LimitReader(part, maxImageBytes+1))
 	if len(data) > maxImageBytes {
-		return nil, http.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
-	}
-	if err != nil {
-		return nil, http.StatusBadRequest, "Foto tidak dapat dibaca."
-	}
-	if _, err := reader.NextRawPart(); !errors.Is(err, io.EOF) {
-		return nil, http.StatusBadRequest, "Kirim satu gambar bukti transfer."
+		return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "jpeg" && format != "png") {
-		return nil, http.StatusUnsupportedMediaType, "Gunakan gambar JPEG atau PNG yang dapat dibaca."
+		return nil, fiber.StatusUnsupportedMediaType, "Gunakan gambar JPEG atau PNG yang dapat dibaca."
 	}
 	if config.Width < 15 || config.Height < 15 || config.Width > 4096 || config.Height > 4096 {
-		return nil, http.StatusUnprocessableEntity, "Lebar dan tinggi gambar harus antara 15 dan 4096 piksel."
+		return nil, fiber.StatusUnprocessableEntity, "Lebar dan tinggi gambar harus antara 15 dan 4096 piksel."
 	}
 	return data, 0, ""
 }
@@ -214,11 +225,14 @@ type providerExtractor struct {
 	tokenExpiry time.Time
 }
 
-func configuredExtractor() *providerExtractor {
+func configuredExtractor() receiptExtractor {
 	baiduKey := os.Getenv("BAIDU_OCR_API_KEY")
 	baiduSecret := os.Getenv("BAIDU_OCR_SECRET_KEY")
 	deepSeekKey := os.Getenv("DEEPSEEK_API_KEY")
-	if (baiduKey == "") != (baiduSecret == "") || deepSeekKey == "" {
+	if baiduKey == "" || baiduSecret == "" {
+		baiduKey, baiduSecret = "", ""
+	}
+	if deepSeekKey == "" {
 		return nil
 	}
 	return &providerExtractor{
@@ -472,7 +486,7 @@ func hasField(lines []string, prefix string) bool {
 }
 
 func (e *providerExtractor) post(ctx context.Context, endpoint, contentType, key string, data io.Reader, result any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, data)
+	req, err := http.NewRequestWithContext(ctx, fiber.MethodPost, endpoint, data)
 	if err != nil {
 		return err
 	}
@@ -486,7 +500,7 @@ func (e *providerExtractor) post(ctx context.Context, endpoint, contentType, key
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != fiber.StatusOK {
 		return errors.New("provider returned non-OK response")
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result)
