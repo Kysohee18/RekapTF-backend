@@ -12,6 +12,7 @@ import (
 	_ "image/png"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -173,38 +174,27 @@ func (a *app) saveExtractedDraft(c fiber.Ctx, ctx context.Context, workspace str
 }
 
 func readImage(c fiber.Ctx) ([]byte, int, string) {
-	if !strings.HasPrefix(strings.ToLower(c.Get("Content-Type")), "multipart/form-data") {
+	mediaType, parameters, err := mime.ParseMediaType(c.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || parameters["boundary"] == "" {
 		return nil, fiber.StatusBadRequest, "Kirim satu gambar bukti transfer."
 	}
-	form, err := c.MultipartForm()
+	reader := multipart.NewReader(bytes.NewReader(c.BodyRaw()), parameters["boundary"])
+	part, err := reader.NextRawPart()
 	if err != nil {
-		if errors.Is(err, fiber.ErrRequestEntityTooLarge) {
-			return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
-		}
 		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
 	}
-	if len(form.File) != 1 {
-		return nil, fiber.StatusBadRequest, "Kirim satu gambar bukti transfer."
-	}
-	files := form.File["image"]
-	if len(files) != 1 || files[0].Filename == "" {
+	if part.FormName() != "image" || part.FileName() == "" {
 		return nil, fiber.StatusBadRequest, "Pilih gambar bukti transfer."
 	}
-	header := files[0]
-	if header.Size > maxImageBytes {
-		return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
-	}
-	file, err := header.Open()
-	if err != nil {
-		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxImageBytes+1))
-	if err != nil {
-		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
-	}
+	data, err := io.ReadAll(io.LimitReader(part, maxImageBytes+1))
 	if len(data) > maxImageBytes {
 		return nil, fiber.StatusRequestEntityTooLarge, "Ukuran gambar maksimal 4 MiB."
+	}
+	if err != nil {
+		return nil, fiber.StatusBadRequest, "Foto tidak dapat dibaca."
+	}
+	if _, err := reader.NextRawPart(); !errors.Is(err, io.EOF) {
+		return nil, fiber.StatusBadRequest, "Kirim satu gambar bukti transfer."
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "jpeg" && format != "png") {

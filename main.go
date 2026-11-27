@@ -88,6 +88,7 @@ func (a *app) routes(storageMode string) *fiber.App {
 		BodyLimit:   maxImageBytes + (64 << 10),
 		ReadTimeout: 20 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second,
 		CaseSensitive: true, StrictRouting: true,
+		DisablePreParseMultipartForm: true,
 		ErrorHandler: func(c fiber.Ctx, err error) error {
 			status := fiber.StatusInternalServerError
 			var fiberErr *fiber.Error

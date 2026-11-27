@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/gofiber/fiber/v3"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -131,6 +134,60 @@ func TestFiberRouteContract(t *testing.T) {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			if got := routeStatus(t, api, tc.method, tc.path, tc.token, nil); got != tc.status {
 				t.Fatalf("status = %d, want %d", got, tc.status)
+			}
+		})
+	}
+}
+
+func TestFiberMultipartContract(t *testing.T) {
+	_, application, _ := newGoogleTestApp(t)
+	application.extractor = demoExtractor{}
+	api := application.routes("memory")
+	token := registerFixture(t, api, "Usaha Bukti", "fiber-upload@example.test").AccessToken
+	var fixture bytes.Buffer
+	if err := png.Encode(&fixture, image.NewGray(image.Rect(0, 0, 32, 32))); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, extra string
+		size, want  int
+	}{
+		{"plain", "", fixture.Len(), http.StatusCreated},
+		{"extra text field", "note", fixture.Len(), http.StatusBadRequest},
+		{"exactly 4 MiB", "", maxImageBytes, http.StatusCreated},
+		{"4 MiB plus one byte", "", maxImageBytes + 1, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			part, err := writer.CreateFormFile("image", "synthetic.png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Pad the synthetic PNG without changing the header or dimensions.
+			payload := make([]byte, tc.size)
+			copy(payload, fixture.Bytes())
+			if _, err := part.Write(payload); err != nil {
+				t.Fatal(err)
+			}
+			if tc.extra != "" {
+				if err := writer.WriteField(tc.extra, "synthetic"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/v1/drafts/extract", &body)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			resp, err := api.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
 			}
 		})
 	}
