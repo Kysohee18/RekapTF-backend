@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node src/server.js",
     "lint": "node scripts/lint.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:postgres": "node scripts/postgres.js"
   },
   "dependencies": {
     "bcryptjs": "3.0.2",

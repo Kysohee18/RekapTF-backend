@@ -1,7 +1,7 @@
 # RekapTF Express (kandidat)
 
-Kandidat pengganti backend Fiber. Status: **irisan pertama**, belum setara penuh.
-Lihat `docs/serah-terima-express.md` untuk matriks dan batasan.
+Kandidat pengganti backend Fiber. Status: irisan awal dengan penyimpanan memori
+dan PostgreSQL; belum setara penuh. Lihat `docs/serah-terima-express.md`.
 
 ```powershell
 node --version   # v24.11.0 diuji
@@ -12,5 +12,12 @@ npm test
 npm start        # demo, 127.0.0.1:8080
 ```
 
-`npm run test:postgres` saat ini berhenti dengan pesan bahwa PostgreSQL belum
-diimplementasikan; jangan anggap lulus bila pemeriksaan dilewati.
+PostgreSQL QA terisolasi:
+
+```powershell
+$env:REKAP_TEST_DATABASE_URL = 'postgres://.../rekaptf_qa'
+npm run test:postgres
+```
+
+Tanpa `REKAP_TEST_DATABASE_URL`, perintah itu berhenti dengan exit 1 dan pesan
+bahwa uji PostgreSQL tidak dijalankan. Jangan menganggapnya lulus.
