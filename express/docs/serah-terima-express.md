@@ -45,7 +45,7 @@ Lingkungan: Node **v24.11.0**, npm **11.21.3**, PostgreSQL **17** dari kontainer
 | `npm ci` | 0 | 97 paket, lockfile dipatuhi |
 | `npm run lint` | 0 | `lint OK` |
 | `npm test` | 0 | 3 lulus, 0 gagal (memori) |
-| `REKAP_TEST_DATABASE_URL=... npm run test:postgres` | 0 | 3 lulus, 0 gagal: skema baru+isolasi+retry bersamaan+konfirmasi atomik; restart; upgrade skema lama |
+| `REKAP_TEST_DATABASE_URL=... npm run test:postgres` | 0 | 3 lulus, 0 gagal: skema baru+isolasi+retry bersamaan+konfirmasi atomik; restart; upgrade skema lama + migrasi diulang tanpa duplikasi |
 | `npm run test:postgres` tanpa DSN | 1 | pesan jelas `Uji PostgreSQL TIDAK dijalankan` (tidak diklaim lulus) |
 | smoke `npm start` | 0 | `/health` 200, registrasi 201 |
 

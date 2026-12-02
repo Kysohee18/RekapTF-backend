@@ -116,6 +116,11 @@ if (!dsn) {
     assert.equal(typed.rows[0].wallet_ref, wallet.rows[0].id);
     const markers = await admin.query(`SELECT count(*)::int AS n FROM rekaptf_schema_migrations`);
     assert.ok(markers.rows[0].n >= 5);
+    await migrate(admin);
+    const repeat = await admin.query(`SELECT (SELECT count(*)::int FROM wallets WHERE account='acc-legacy') AS wallets, (SELECT count(*)::int FROM transactions WHERE account='acc-legacy') AS tx`);
+    assert.deepEqual(repeat.rows[0], { wallets: 1, tx: 1 });
+    const markersAgain = await admin.query(`SELECT count(*)::int AS n FROM rekaptf_schema_migrations`);
+    assert.equal(markersAgain.rows[0].n, markers.rows[0].n);
     await admin.query(`UPDATE transactions SET data='{"amount":60000,"paidOn":"2026-01-04","payerName":"P","reference":"R","note":"","source":"Manual","categoryId":"cat-1","payerId":"","type":"income","walletId":"${wallet.rows[0].id}"}' WHERE id='tx-1'`);    const updated = await admin.query(`SELECT amount FROM transactions WHERE id='tx-1'`);
     assert.equal(Number(updated.rows[0].amount), 60000);
   });
