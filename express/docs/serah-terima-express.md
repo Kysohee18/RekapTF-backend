@@ -5,6 +5,7 @@ Status: **kandidat irisan awal + PostgreSQL**, belum setara penuh dan belum siap
 ## 0. Commit di main
 - `c9b9f1f` feat(express): tambahkan kandidat backend Express mode memori — scaffold, auth, CRUD dasar, transaksi/retry, rekap, tes memori.
 - `1af401a` feat(express): simpan data di PostgreSQL dengan migrasi Fiber — skema, migrasi, repositori PG, uji PG, dokumentasi.
+- `c6fd7f7` test(express): pastikan migrasi Fiber dapat diulang — verifikasi migrasi kedua tidak menduplikasi dompet/transaksi atau marker.
 - Commit dokumen ini mencatat hasil integrasi; HEAD akhir terlihat dengan `git log -1` di worktree main.
 - Verifikasi **setelah** pindah ke worktree main bersih (basis `5b9895d`) diulang: `npm ci` 0, `npm run lint` 0, `npm test` 3 lulus, `npm run test:postgres` 3 lulus. Tidak ada dependensi commit `develop-wallet`.
 
