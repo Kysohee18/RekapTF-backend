@@ -1,23 +1,46 @@
-# RekapTF-backend
+# RekapTF Backend
 
-Gunakan Go 1.26.0 atau versi yang kompatibel. Jalankan API dari root repo ini dengan `go run .`. API lokal mendengarkan di `127.0.0.1:8080`. Gunakan akun dan data sintetis. Penyimpanan bawaan berada di memori dan hilang saat proses API berhenti.
+API RekapTF berjalan di Node.js 24 dengan Express dan PostgreSQL.
+Kode aplikasi, konfigurasi, dan pengujian ada di [express/](express/).
 
-| Metode | Endpoint | Kebutuhan |
-|---|---|---|
-| GET | `/health` | Melaporkan mode `demo` dan jenis penyimpanan |
-| POST | `/v1/auth/register` | JSON `businessName`, `email`, `password` |
-| POST | `/v1/auth/login` | JSON `email` dan `password` |
-| POST | `/v1/auth/refresh` | JSON `refreshToken`. Token lama diganti setelah permintaan berhasil. |
-| POST | `/v1/auth/logout` | JSON `refreshToken`. Berhasil dengan HTTP 204. |
-| GET | `/v1/account` | `Authorization: Bearer <accessToken>`. Menampilkan nama usaha dan peran `UMKM_USER`. |
-| GET | `/v1/categories?q=` atau `/v1/payers?q=` | Daftar `items` milik akun. Kueri `q` opsional dan mencari nama tanpa membedakan huruf besar dan kecil. |
-| POST | `/v1/categories` atau `/v1/payers` | JSON `name` dan `note` opsional. Mengembalikan data baru dengan HTTP 201. |
-| GET, PUT, DELETE | `/v1/categories/{id}` atau `/v1/payers/{id}` | Baca, ubah dengan JSON `name` dan `note` opsional, atau hapus dengan HTTP 204. |
+## Pengembangan lokal
 
-Daftar, masuk, dan refresh mengembalikan `accessToken`, `refreshToken`, dan `businessName`. Keluar di server mencabut token refresh. Access token yang telah diterbitkan tetap berlaku hingga kedaluwarsa dalam 15 menit. Android menghapus kedua token saat keluar secara lokal. Jika permintaan keluar gagal, Android melaporkan bahwa pencabutan sesi server belum terkonfirmasi.
+```powershell
+cd express
+npm ci
+npm start
+```
 
-Kategori dan sumber pembayar membutuhkan `Authorization: Bearer <accessToken>` dan selalu memakai ruang data dari token. Setiap data mengembalikan `id`, `name`, dan `note`. Isi nama maksimal 120 karakter dan catatan maksimal 1000 karakter.
+Default lokal memakai data demo di memori pada `http://127.0.0.1:8080`.
+Periksa `GET /health` untuk memastikan proses aktif dan melihat mode serta jenis penyimpanan.
+Gunakan [contoh konfigurasi](express/.env.example) sebagai acuan variabel lingkungan.
+Untuk menjalankan konfigurasi dari berkas lokal `.env`, gunakan
+`node --env-file=.env src/server.js` dari direktori `express`.
 
-Untuk PostgreSQL lokal, atur `DATABASE_URL` dan `JWT_SECRET` minimal 32 byte melalui lingkungan proses. Gunakan database khusus pengembangan. API tetap memakai mode demo dan alamat loopback. `ADDR` dapat memilih port atau alamat loopback lain.
+| Variabel | Penggunaan |
+| --- | --- |
+| `REKAP_DEMO_MODE` | `true` untuk data ekstraksi demo, `false` untuk penyedia OCR/AI |
+| `ADDR`, `PORT` | `ADDR` menerima alamat dan port seperti `127.0.0.1:8080`. Pada mode produksi, `PORT` dipakai untuk bind publik jika `ADDR` kosong |
+| `DATABASE_URL` | PostgreSQL. Mode demo juga bisa memakai PostgreSQL untuk pengujian lokal |
+| `JWT_SECRET` | Minimal 32 byte bila memakai PostgreSQL atau rahasia yang ditetapkan sendiri |
+| `REKAP_GOOGLE_CLIENT_IDS` | Daftar OAuth client ID yang diterima, dipisah koma |
+| `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | Kunci wajib untuk mode produksi. Model bawaan `deepseek-flash` |
+| `BAIDU_OCR_API_KEY`, `BAIDU_OCR_SECRET_KEY` | Keduanya diperlukan untuk ekstraksi gambar di produksi. Ekstraksi teks tetap dapat digunakan tanpa konfigurasi Baidu |
 
-`go test ./...` menjalankan uji API penyimpanan memori. Atur `REKAP_TEST_DATABASE_URL` ke database PostgreSQL uji jika ingin menjalankan skenario yang sama dengan skema uji terpisah. Role PostgreSQL harus diizinkan membuat skema.
+## Pengujian dan image
+
+```powershell
+cd express
+npm run lint
+npm test
+```
+
+Atur `REKAP_TEST_DATABASE_URL` ke database QA tersendiri untuk menjalankan
+`npm run test:postgres`. Pengujian membuat skema sementara dan memerlukan izin
+`CREATE SCHEMA`. Image backend dibangun dari root repo dengan
+`docker build -t rekaptf-backend:local .`. Image membuka port 8080 dan memakai
+mode produksi. Berikan rahasia lewat konfigurasi runtime Azure atau lingkungan
+Docker.
+
+Lihat [kontrak API](docs/kontrak-api.md) dan [serah terima Express](express/docs/serah-terima-express.md)
+untuk detail migrasi, bukti pengujian, dan syarat untuk peralihan backend.

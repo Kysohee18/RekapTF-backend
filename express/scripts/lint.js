@@ -8,5 +8,5 @@ function files(dir) {
     return statSync(path).isDirectory() ? files(path) : path.endsWith('.js') ? [path] : [];
   });
 }
-for (const file of files('src')) execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
+for (const file of ['src', 'scripts', 'test'].flatMap(files)) execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
 console.log('lint OK');

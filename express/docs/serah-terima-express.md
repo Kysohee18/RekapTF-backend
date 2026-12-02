@@ -1,62 +1,63 @@
-# Serah terima kandidat Express RekapTF
+# Serah terima backend Express RekapTF
 
-Status: **kandidat irisan awal + PostgreSQL**, belum setara penuh dan belum siap cutover.
+## Keadaan Git dan cakupan
 
-## 0. Commit di main
-- `c9b9f1f` feat(express): tambahkan kandidat backend Express mode memori — scaffold, auth, CRUD dasar, transaksi/retry, rekap, tes memori.
-- `1af401a` feat(express): simpan data di PostgreSQL dengan migrasi Fiber — skema, migrasi, repositori PG, uji PG, dokumentasi.
-- `c6fd7f7` test(express): pastikan migrasi Fiber dapat diulang — verifikasi migrasi kedua tidak menduplikasi dompet/transaksi atau marker.
-- Commit dokumen ini mencatat hasil integrasi; HEAD akhir terlihat dengan `git log -1` di worktree main.
-- Verifikasi **setelah** pindah ke worktree main bersih (basis `5b9895d`) diulang: `npm ci` 0, `npm run lint` 0, `npm test` 3 lulus, `npm run test:postgres` 3 lulus. Tidak ada dependensi commit `develop-wallet`.
+- Worktree: `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend-express-main`, branch `main`.
+- Saat mulai: `HEAD` `b6caa50`, `MERGE_HEAD` `8076a08`; konversi sudah di-stage dan merge belum ditutup.
+- Baseline kontrak Fiber: `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend`, `develop-wallet` `463cc25` beserta perubahan lokal `cmd/api`, `internal`, dan migrasi dompet. Sumber ini tidak diubah dan dipakai untuk image rollback.
+- Perubahan hanya backend: Go/Fiber di root diganti runtime Node.js 24 + Express di `express/`; Dockerfile root, CI, README, `.dockerignore`, dan `docs/kontrak-api.md` ikut disesuaikan. Android, SRS, dan repo pengumpulan tidak disentuh.
+- Struktur: `express/src/app.js` (middleware), `routes/index.js` (rute), `handlers/` (HTTP), `services/` (validasi/token/rekap), `providers/` (Google/Baidu/DeepSeek), `repositories/` (memori/PostgreSQL/migrasi).
 
-## 1. Lokasi, baseline, dan Git
-- Implementasi/QA: `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend-express` (worktree `develop-express`, basis `463cc25`).
-- Integrasi bersih: `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend-express-main` (branch `main`, basis `5b9895d`).
-- Baseline perilaku Fiber: source lokal `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend`, `develop-wallet` `463cc25` **ditambah perubahan lokal** `cmd/api`, `internal/httpapi`, `internal/storage`, migrasi FK dompet (belum ada di commit). Worktree `express` tidak mengubah folder tersebut.
-- Tidak ada perubahan Android, SRS, branch Fiber, atau database Neon.
-- Dependensi commit: kandidat Express berdiri sendiri dan **tidak memerlukan commit `develop-wallet`** yang belum ada di `main`. Baseline hanya dipakai untuk membaca perilaku/skema. Tidak ada cherry-pick.
+## Perilaku yang dipertahankan
 
-## 2. Susunan dan alur
-`src/app.js` (rute/middleware) → `src/handlers/*` (HTTP) → `src/services/*` (token, validasi) → `src/repositories/memory.js` atau `postgres.js` → JSON. `src/config/` membaca env; `src/repositories/migrations.js` menjalankan DDL/migrasi PostgreSQL; `src/server.js` memilih memori (demo) atau PostgreSQL dan menutup pool saat sinyal berhenti.
+| Area | Implementasi |
+| --- | --- |
+| Akun dan sesi | Registrasi, login, refresh rotation, logout, profil. Klaim JWT (`iss`, `aud`, `jti`, `sub`) tetap kompatibel dua arah; sesi Fiber diterima Express dan sebaliknya |
+| Google | Verifikasi ID token, penautan akun, issuer lama, satu identitas per akun; kegagalan memakai `code` stabil |
+| Dompet | Satu bawaan aktif per akun, transfer bawaan atomik, arsip dompet yang masih dipakai, transaksi tanpa dompet memakai bawaan |
+| Transaksi | `requestId` 32 hex, replay 200 dengan ID sama termasuk retry bersamaan; validasi kategori/pembayar/dompet per akun |
+| Draf | Konfirmasi atomik dengan lock baris, replay 200, konflik 409 untuk draf tanpa hasil |
+| Rekap | `total` tetap pemasukan-saja; `/v1/recap/stats` menambah income/expense/net; filter tanggal inklusif dan `walletId` |
+| Nominal | JSON integer sesuai PostgreSQL `bigint`/Android `Long`; agregat overflow ditolak |
+| OCR | Teks satu properti sampai 8 KiB; gambar satu part JPEG/PNG sampai 4 MiB dan batas dimensi; Baidu + DeepSeek, mock di tes |
+| Migrasi | Ledger Fiber (`typed_business_records_v4`, `wallet_default_v1..v3`, `wallet_backfill_v1`, `wallet_reference_fk_v1`) plus penyesuaian identitas Google; atomik dengan advisory lock, idempoten |
 
-Contoh `POST /v1/transactions`: auth JWT → validasi `cleanIncome` → cek `requestId` → `INSERT ... ON CONFLICT DO NOTHING` (PG) → 201, atau 200 hasil tersimpan saat bentrok. Nama dompet bawaan dibuat dalam transaksi database yang sama dengan akun saat registrasi.
+## Verifikasi terbaru
 
-## 3. Skema dan migrasi PostgreSQL
-Diporting dari Fiber: tabel `accounts`, `categories`, `payers`, `saved_recaps`, `wallets`, `drafts`, `transactions`, `google_identities`; kolom bertipe (amount bigint, paid_date/from_date/to_date date, boolean dompet, type, wallet_ref), trigger proyeksi JSONB, indeks `transactions_workspace_date`, `transactions_workspace_paid_date`, indeks unik parsial `wallets_account_default`, serta FK `(account, wallet_ref)`.
-Versi ledger: `typed_business_records_v4`, `wallet_default_v1`, `wallet_backfill_v1`, `wallet_default_v2`, `wallet_default_v3`, `wallet_reference_fk_v1`. Migrasi berjalan dalam satu transaksi dengan `pg_advisory_xact_lock(904235510)`, idempoten, dan dapat diulang. Upgrade mengisi dompet bawaan, memindahkan `walletId` transaksi lama, dan mempertahankan record JSONB yang tidak dikenal.
+Lingkungan: Windows, Node.js **v24.11.0**, npm **11.21.3**, Docker 29.1.3, PostgreSQL **17** (`postgres:17-alpine`) pada database QA lokal terisolasi `rekaptf_qa`. Kredensial QA hanya lewat `REKAP_TEST_DATABASE_URL` dan variabel runtime; tidak ditulis ke repo/dokumen. **Bukan Neon, Azure, staging, atau produksi.**
 
-## 4. Matriks kesetaraan
-| Area | Status | Bukti |
-|---|---|---|
-| `/health`, register/login/refresh/logout, `/v1/account` | Lulus (memori + PG) | `test/app.test.js`, `test/postgres.test.js` |
-| Kategori, pembayar, dompet, rekap tersimpan (CRUD dasar) | Sebagian | tes memori; aturan arsip/default belum selengkap Fiber |
-| Transaksi manual + retry `requestId` (termasuk bersamaan) | Lulus | tes PG: satu baris, status 201/200 |
-| Rekap pemasukan-saja + `/v1/recap/stats` | Lulus | tes memori/PG |
-| Konfirmasi draf atomik + replay | Lulus | tes PG paralel: satu transaksi, 201/200 |
-| Ekstraksi teks/gambar DeepSeek/Baidu | Belum setara | hanya draf demo; provider nyata belum diuji |
-| Google Sign-In/link | Belum ada | — |
-| Karakterisasi HEAD/405/case/trailing slash | Sebagian | 404/405 dasar sudah ada |
-| Docker build/APK | Belum diuji | — |
-
-## 5. Verifikasi (perintah, exit code, lingkungan)
-Lingkungan: Node **v24.11.0**, npm **11.21.3**, PostgreSQL **17** dari kontainer lokal `postgres:17-alpine` di `127.0.0.1:55432`, database QA terisolasi `rekaptf_qa`. Kredensial hanya diberikan lewat `REKAP_TEST_DATABASE_URL` (tidak ditulis di laporan/repo). Bukan Neon/Azure.
-
-| Perintah | Exit | Ringkasan |
-|---|---|---|
-| `npm ci` | 0 | 97 paket, lockfile dipatuhi |
+| Perintah | Exit | Hasil |
+| --- | --- | --- |
+| `npm ci` (dari `express`) | 0 | 97 paket, lockfile |
 | `npm run lint` | 0 | `lint OK` |
-| `npm test` | 0 | 3 lulus, 0 gagal (memori) |
-| `REKAP_TEST_DATABASE_URL=... npm run test:postgres` | 0 | 3 lulus, 0 gagal: skema baru+isolasi+retry bersamaan+konfirmasi atomik; restart; upgrade skema lama + migrasi diulang tanpa duplikasi |
-| `npm run test:postgres` tanpa DSN | 1 | pesan jelas `Uji PostgreSQL TIDAK dijalankan` (tidak diklaim lulus) |
-| smoke `npm start` | 0 | `/health` 200, registrasi 201 |
+| `REKAP_REQUIRE_POSTGRES=1 REKAP_TEST_DATABASE_URL=… npm test` | 0 | **28 lulus, 0 gagal, 0 dilewati** |
+| `REKAP_TEST_DATABASE_URL=… npm run test:postgres` | 0 | **9 lulus, 0 gagal** |
+| `npm run test:postgres` tanpa DSN | 1 | pesan bahwa uji PostgreSQL tidak dijalankan; tidak diklaim lulus |
+| `docker build -t rekaptf-express:qa .` (root) | 0 | image Express |
+| `docker build -t rekaptf-fiber:qa .` (sumber Fiber) | 0 | image rollback |
 
-Uji PG memakai `DROP SCHEMA public CASCADE` pada database QA khusus. Upgrade diuji dengan fixture skema Fiber lama (accounts/categories/wallets/drafts/transactions JSONB) berisi satu akun dan transaksi, lalu migrasi dijalankan dan kolom bertipe, dompet bawaan, `wallet_ref`, marker, serta trigger diperiksa. Persistensi diuji dengan menutup pool/server lalu membuka store baru dan membaca rekap.
+Cakupan PostgreSQL: skema baru, upgrade skema Fiber dengan data contoh, migrasi diulang tanpa duplikasi, pemulihan dompet bawaan terarsip, identitas Google lama, rollback transaksi dompet, batas `bigint`, persistensi setelah restart, isolasi dua akun, retry `requestId` bersamaan, dan konfirmasi draf atomik paralel.
 
-## 6. Kompatibilitas dan peralihan
-Belum ada dasar cutover: Google, OCR nyata, unggah gambar, paritas aturan dompet, Docker, dan APK belum diuji. Skema PostgreSQL sudah kompatibel dengan bentuk Fiber dan upgrade diuji pada fixture; rollback ke Fiber belum diuji dengan image nyata. Tidak ada perubahan skema yang merusak data. APK belum diarahkan ke kandidat; URL uji belum diberikan.
+## Bukti peralihan Fiber → Express → Fiber
 
-## 7. Pekerjaan terbuka
-1. Port Google Sign-In/link, Baidu OCR unggah gambar (4 MiB, satu part `image`), DeepSeek nyata dengan mock.
-2. Lengkapi aturan dompet/arsip/default dan karakterisasi HTTP Fiber.
-3. Uji Docker build, restart kontainer, APK, dan konkurensi lebih luas.
-4. Putuskan apakah kandidat dilanjutkan; perbarui README/SRS hanya setelah keputusan.
+Satu database QA dipakai bergantian oleh image `rekaptf-fiber:qa` (port 18080) dan `rekaptf-express:qa` (port 18081), dengan `JWT_SECRET` yang sama.
+
+1. Fiber membuat akun sintetis dan transaksi pemasukan Rp125.000.
+2. Express menerima login akun lama (200), menerima access token Fiber (200), dan mengulang `requestId` yang sama (200, ID identik).
+3. Express menulis pengeluaran Rp10.000; Express melakukan refresh token dan Fiber menerima token rotasi Express (200).
+4. Setelah kembali ke Fiber, Fiber membaca kedua transaksi dan statistik `income=125000`, `expense=10000`, `net=115000`, `count=2`.
+5. Express membaca statistik yang sama. Semua langkah lulus.
+
+## Batas verifikasi
+
+- Google, Baidu, dan DeepSeek hanya diuji dengan verifier/mock lokal; belum ada uji kredensial live.
+- APK/perangkat, Neon, Azure, staging, dan deployment belum diuji.
+- Rollback sudah diuji lokal dengan image Fiber yang dibangun dari sumber `463cc25` + perubahan lokal, bukan versi image produksi.
+- Docker dijalankan lokal; health image Express dan migrasi startup lulus. Tidak ada push, deploy, atau perubahan database Neon.
+
+## Peralihan
+
+1. Siapkan staging dengan PostgreSQL terisolasi, `JWT_SECRET` sama, dan kredensial provider asli; uji APK login lama/baru, Google, kedua mode OCR, transaksi, draf, serta rekap.
+2. Simpan image Fiber lama, konfigurasi, backup, dan referensi database sebelum cutover.
+3. Alihkan setelah health dan alur data lulus. Rollback = jalankan kembali image Fiber dengan database dan secret yang sama; skema sudah diuji kompatibel dua arah secara lokal.
+4. Verifikasi Neon/Azure dan versi image produksi pada langkah terpisah sebelum menyatakan rollback produksi aman.

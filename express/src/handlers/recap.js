@@ -1,66 +1,52 @@
-import { validateRange, validId } from '../services/records.js';
+import { maxAmount } from '../services/json.js';
+import { validateRange, validId, validation } from '../services/records.js';
 
-const sums = (items) => items.reduce((acc, item) => {
-  if (item.type === 'expense') {
-    acc.expense += item.amount;
-    acc.expenseCount += 1;
-  } else {
-    acc.income += item.amount;
-    acc.incomeCount += 1;
-  }
-  return acc;
-}, { income: 0, expense: 0, incomeCount: 0, expenseCount: 0 });
+function addAmount(total, amount, message) {
+  const next = total + BigInt(amount);
+  if (next > maxAmount) throw Object.assign(new Error(message), { publicMessage: message });
+  return next;
+}
 
 export function recapHandlers(app) {
-  async function collect(req, res) {
-    const from = String(req.query.from || '');
-    const to = String(req.query.to || '');
-    try {
-      validateRange(from, to, true);
-    } catch (err) {
-      res.status(400).json({ message: err.message });
-      return null;
-    }
-    const walletId = String(req.query.walletId || '').trim();
-    if (walletId && !validId(walletId)) {
-      res.status(400).json({ message: 'Dompet rekap tidak valid.' });
-      return null;
-    }
+  async function collect(req) {
+    const from = String(req.query.from ?? '');
+    const to = String(req.query.to ?? '');
+    validateRange(from, to, true);
+    const walletId = String(req.query.walletId ?? '').trim();
     if (walletId) {
-      const wallet = await app.store.get(req.accountId, 'wallet', walletId).catch(() => null);
-      if (!wallet) {
-        res.status(404).json({ message: 'Data tidak ditemukan.' });
-        return null;
-      }
+      if (!validId(walletId)) throw validation('Dompet rekap tidak valid.');
+      await app.store.get(req.accountId, 'wallet', walletId);
     }
-    let items = await app.store.list(req.accountId, 'transaction');
-    items = items.filter((item) => item.paidOn >= from && item.paidOn <= to);
-    if (walletId) items = items.filter((item) => item.walletId === walletId);
-    return { from, to, walletId, items };
+    const transactions = await app.store.list(req.accountId, 'transaction', from, to);
+    const items = walletId ? transactions.filter((item) => item.walletId === walletId) : transactions;
+    return { from, to, walletId: walletId || undefined, items };
   }
+
   return {
     async recap(req, res) {
-      const data = await collect(req, res);
-      if (!data) return;
-      const incomes = data.items.filter((item) => item.type !== 'expense');
-      return res.status(200).json({
-        from: data.from, to: data.to,
-        total: incomes.reduce((sum, item) => sum + item.amount, 0),
-        walletId: data.walletId || undefined,
-        count: incomes.length,
-        items: incomes,
-      });
+      const { from, to, walletId, items } = await collect(req);
+      const incomes = items.filter((item) => item.type !== 'expense');
+      const total = incomes.reduce((sum, item) => addAmount(sum, item.amount, 'Total pemasukan tidak dapat dihitung.'), 0n);
+      res.json({ from, to, total, walletId, count: incomes.length, items: incomes });
     },
+
     async stats(req, res) {
-      const data = await collect(req, res);
-      if (!data) return;
-      const totals = sums(data.items);
-      return res.status(200).json({
-        from: data.from, to: data.to,
-        income: totals.income, expense: totals.expense, net: totals.income - totals.expense,
-        count: data.items.length, incomeCount: totals.incomeCount, expenseCount: totals.expenseCount,
-        items: data.items, walletId: data.walletId || undefined,
-      });
+      const { from, to, walletId, items } = await collect(req);
+      const message = 'Statistik rekap tidak dapat dihitung.';
+      let income = 0n;
+      let expense = 0n;
+      let incomeCount = 0;
+      let expenseCount = 0;
+      for (const item of items) {
+        if (item.type === 'expense') {
+          expense = addAmount(expense, item.amount, message);
+          expenseCount++;
+        } else {
+          income = addAmount(income, item.amount, message);
+          incomeCount++;
+        }
+      }
+      res.json({ from, to, income, expense, net: income - expense, count: items.length, incomeCount, expenseCount, items, walletId });
     },
   };
 }

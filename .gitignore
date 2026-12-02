@@ -5,11 +5,5 @@
 *.pem
 *.key
 
-# Local Go build outputs
-/backend
-/backend.exe
-/RekapTF-backend
-/RekapTF-backend.exe
-*.test
-*.test.exe
-coverage.out
+node_modules/
+coverage/

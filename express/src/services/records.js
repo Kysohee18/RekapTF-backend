@@ -1,23 +1,35 @@
+import { maxAmount } from './json.js';
+
 export const KINDS = {
   categories: 'category', payers: 'payer', wallets: 'wallet',
   'saved-recaps': 'savedRecap', drafts: 'draft', transactions: 'transaction',
 };
 
-export const isDate = (value) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
-export const validId = (value) => /^[0-9a-f]{32}$/.test(value);
+export const sourceLivin = 'Livin’ by Mandiri';
+export const sourceManual = 'Manual';
+
+export const isDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+export const validId = (value) => /^[0-9a-f]{32}$/i.test(value);
 export const text = (value) => (typeof value === 'string' ? value.trim() : '');
+export const runeCount = (value) => [...value].length;
+export const validation = (message) => Object.assign(new Error(message), { status: 400, publicMessage: message });
+export const invalidLink = () => validation('Kategori atau sumber pembayar tidak ditemukan.');
+export const converted = () => Object.assign(new Error('Draf sudah menjadi pemasukan.'), { status: 409, publicMessage: 'Draf sudah menjadi pemasukan.' });
 
 export function validateRange(from, to, required) {
-  if ((required || from) && !isDate(from)) throw Object.assign(new Error('Tanggal awal periode tidak valid.'), { status: 400 });
-  if ((required || to) && !isDate(to)) throw Object.assign(new Error('Tanggal akhir periode tidak valid.'), { status: 400 });
-  if (from && to && from > to) throw Object.assign(new Error('Tanggal akhir harus sama dengan atau setelah tanggal awal.'), { status: 400 });
+  if ((required || from) && !isDate(from)) throw validation('Tanggal awal periode tidak valid.');
+  if ((required || to) && !isDate(to)) throw validation('Tanggal akhir periode tidak valid.');
+  if (from && to && from > to) throw validation('Tanggal akhir harus sama dengan atau setelah tanggal awal.');
 }
 
 export function cleanIncome(input, { draft = false } = {}) {
-  const amount = Number(input.amount);
+  const amount = input.amount ?? 0;
   const value = {
-    amount: Number.isSafeInteger(amount) ? amount : 0,
+    amount,
     paidOn: text(input.paidOn),
     payerName: text(input.payerName),
     reference: text(input.reference),
@@ -28,17 +40,15 @@ export function cleanIncome(input, { draft = false } = {}) {
     type: text(input.type) || 'income',
     walletId: text(input.walletId),
   };
-  if (!Number.isSafeInteger(amount) || amount < 0 || (!draft && amount === 0)) {
-    throw Object.assign(new Error('Nominal transaksi harus lebih dari Rp0.'), { status: 400 });
+  if ((!Number.isSafeInteger(amount) && typeof amount !== 'bigint') || amount < 0 || amount > maxAmount ||
+      (!draft && amount <= 0)) throw validation('Nominal transaksi harus lebih dari Rp0.');
+  if ((!draft || value.paidOn) && !isDate(value.paidOn)) throw validation('Isi tanggal pembayaran yang valid.');
+  if (!['income', 'expense'].includes(value.type)) throw validation('Pilih jenis transaksi yang valid.');
+  if (runeCount(value.payerName) > 120 || runeCount(value.reference) > 120 || runeCount(value.note) > 1000) {
+    throw validation('Data pemasukan terlalu panjang.');
   }
-  if ((!draft || value.paidOn) && !isDate(value.paidOn)) {
-    throw Object.assign(new Error('Isi tanggal pembayaran yang valid.'), { status: 400 });
-  }
-  if (!['income', 'expense'].includes(value.type)) {
-    throw Object.assign(new Error('Pilih jenis transaksi yang valid.'), { status: 400 });
-  }
-  if (value.payerName.length > 120 || value.reference.length > 120 || value.note.length > 1000) {
-    throw Object.assign(new Error('Data pemasukan terlalu panjang.'), { status: 400 });
+  if ([value.payerName, value.reference, value.note].some((field) => field.includes('\0'))) {
+    throw validation('Isian pemasukan tidak valid.');
   }
   return value;
 }
