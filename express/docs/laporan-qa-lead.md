@@ -1,7 +1,7 @@
 # Laporan audit dan serah terima tiga jalur OCR
 
 Tanggal: 2 Desember 2026
-Backend: worktree `RekapTF-backend-express-main`, branch `main`, commit awal `36bb19c`, HEAD `421962e` sebelum perubahan OCR; perubahan OCR di commit `df8070c`.
+Backend: worktree `RekapTF-backend-express-main`, branch `main`, commit OCR `df8070c`, pembersihan konfigurasi/dokumen `01f65cc`.
 Android: worktree `rekap-utama`, branch `develop-rekaptf`, perubahan OCR di `1db8400`, `0a1e213`, `7e705e6`.
 Verdict Builder: **PASS WITH LIMITS untuk backend dengan mock; Android belum dibangun/diuji perangkat.**
 
