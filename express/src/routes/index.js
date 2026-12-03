@@ -41,6 +41,8 @@ export function registerRoutes(app) {
   route('get', '/v1/account', guard, auth.account);
 
   route('post', '/v1/drafts/extract-text', guard, json, extraction.extractText);
+  route('post', '/v1/drafts/structured', guard, json, extraction.structured);
+  route('post', '/v1/drafts/extract-field', guard, extraction.extractField);
   route('post', '/v1/drafts/extract', guard, extraction.extractImage);
   route('post', '/v1/drafts/:id/confirm', guard, json, resources.confirm);
   route('get', '/v1/recap', guard, recap.recap);

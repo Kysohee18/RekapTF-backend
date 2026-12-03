@@ -6,7 +6,7 @@
 - Saat mulai: `HEAD` `b6caa50`, `MERGE_HEAD` `8076a08`; konversi sudah di-stage dan merge belum ditutup.
 - Baseline kontrak Fiber: `D:\KULIAH\semester-5\pam\TUBES\RekapTF-backend`, `develop-wallet` `463cc25` beserta perubahan lokal `cmd/api`, `internal`, dan migrasi dompet. Sumber ini tidak diubah dan dipakai untuk image rollback.
 - Perubahan hanya backend: Go/Fiber di root diganti runtime Node.js 24 + Express di `express/`; Dockerfile root, CI, README, `.dockerignore`, dan `docs/kontrak-api.md` ikut disesuaikan. Android, SRS, dan repo pengumpulan tidak disentuh.
-- Struktur: `express/src/app.js` (middleware), `routes/index.js` (rute), `handlers/` (HTTP), `services/` (validasi/token/rekap), `providers/` (Google/Baidu/DeepSeek), `repositories/` (memori/PostgreSQL/migrasi).
+- Struktur: `express/src/app.js` (middleware), `routes/index.js` (rute), `handlers/` (HTTP), `services/` (validasi/token/rekap), `providers/` (Google/DeepSeek), `repositories/` (memori/PostgreSQL/migrasi).
 
 ## Perilaku yang dipertahankan
 
@@ -19,7 +19,7 @@
 | Draf | Konfirmasi atomik dengan lock baris, replay 200, konflik 409 untuk draf tanpa hasil |
 | Rekap | `total` tetap pemasukan-saja; `/v1/recap/stats` menambah income/expense/net; filter tanggal inklusif dan `walletId` |
 | Nominal | JSON integer sesuai PostgreSQL `bigint`/Android `Long`; agregat overflow ditolak |
-| OCR | Teks satu properti sampai 8 KiB; gambar satu part JPEG/PNG sampai 4 MiB dan batas dimensi; Baidu + DeepSeek, mock di tes |
+| OCR | ML Kit Android untuk teks/bidang. Draf terstruktur tanpa AI; potongan bidang dan gambar utuh memakai DeepSeek vision dengan batas 4 MiB/dimensi. Mock di tes |
 | Migrasi | Ledger Fiber (`typed_business_records_v4`, `wallet_default_v1..v3`, `wallet_backfill_v1`, `wallet_reference_fk_v1`) plus penyesuaian identitas Google; atomik dengan advisory lock, idempoten |
 
 ## Verifikasi terbaru
@@ -50,7 +50,7 @@ Satu database QA dipakai bergantian oleh image `rekaptf-fiber:qa` (port 18080) d
 
 ## Batas verifikasi
 
-- Google, Baidu, dan DeepSeek hanya diuji dengan verifier/mock lokal; belum ada uji kredensial live.
+- Google dan DeepSeek hanya diuji dengan verifier/mock lokal; belum ada uji kredensial live.
 - APK/perangkat, Neon, Azure, staging, dan deployment belum diuji.
 - Rollback sudah diuji lokal dengan image Fiber yang dibangun dari sumber `463cc25` + perubahan lokal, bukan versi image produksi.
 - Docker dijalankan lokal; health image Express dan migrasi startup lulus. Tidak ada push, deploy, atau perubahan database Neon.

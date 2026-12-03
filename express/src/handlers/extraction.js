@@ -1,5 +1,5 @@
 import { newId } from '../repositories/memory.js';
-import { cleanIncome } from '../services/records.js';
+import { cleanIncome, isDate } from '../services/records.js';
 import { selectRelevantLines, ReceiptError } from '../services/receipt.js';
 import { ReceiptProvider } from '../providers/receipt.js';
 
@@ -36,9 +36,9 @@ function publicError(error) {
       case 'NO_TEXT': return { status: 422, message: 'Teks pada gambar tidak terbaca. Pilih bukti transfer yang lebih jelas.' };
       case 'UNSUPPORTED_EVIDENCE': return { status: 422, message: 'Pilih bukti transfer berhasil atau struk belanja yang jelas.' };
       case 'LARGE_IMAGE': return { status: 413, message: 'Gambar terlalu besar untuk diproses. Pilih gambar yang lebih kecil.' };
-      case 'IMAGE_NOT_CONFIGURED': return { status: 503, message: 'Baidu OCR belum dikonfigurasi.' };
+      case 'IMAGE_NOT_CONFIGURED': return { status: 503, message: 'Layanan AI DeepSeek belum dikonfigurasi.' };
       case 'STRUCTURE': return { status: 502, message: 'DeepSeek gagal menyusun hasil OCR. Coba lagi.' };
-      default: return { status: 502, message: 'Baidu OCR gagal membaca bukti. Coba lagi.' };
+      default: return { status: 502, message: 'Layanan AI gagal membaca bukti. Coba lagi.' };
     }
   }
   return { status: 502, message: 'Layanan ekstraksi gagal memproses bukti. Coba lagi.' };
@@ -78,21 +78,38 @@ async function readRequest(req) {
   return Buffer.concat(chunks, size);
 }
 
-async function parseSingleImage(body, contentType) {
+async function parseImageForm(body, contentType, allowedFields = []) {
   let form;
   try {
     form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
   } catch {
     throw Object.assign(new Error('invalid multipart body'), { status: 400, publicMessage: 'Foto tidak dapat dibaca.' });
   }
-  const entries = [...form.entries()];
-  if (entries.length !== 1 || entries[0][0] !== 'image' || !(entries[0][1] instanceof File) || !entries[0][1].name) {
+  let image = null;
+  const fields = {};
+  for (const [name, value] of form.entries()) {
+    if (name === 'image') {
+      if (image || !(value instanceof File) || !value.name) {
+        throw Object.assign(new Error('expected one multipart image'), { status: 400, publicMessage: 'Kirim satu gambar bukti transfer.' });
+      }
+      if (value.size > maxImageBytes) {
+        throw Object.assign(new Error('image too large'), { status: 413, publicMessage: 'Ukuran gambar maksimal 4 MiB.' });
+      }
+      image = value;
+      continue;
+    }
+    if (!allowedFields.includes(name) || Object.hasOwn(fields, name) || typeof value !== 'string') {
+      throw Object.assign(new Error('unexpected multipart field'), { status: 400, publicMessage: 'Kirim satu gambar bukti transfer.' });
+    }
+    if (Buffer.byteLength(value, 'utf8') > 2048) {
+      throw Object.assign(new Error('multipart field too large'), { status: 413, publicMessage: 'Konteks bidang maksimal 2 KiB.' });
+    }
+    fields[name] = value.trim();
+  }
+  if (!image) {
     throw Object.assign(new Error('expected one multipart image'), { status: 400, publicMessage: 'Kirim satu gambar bukti transfer.' });
   }
-  if (entries[0][1].size > maxImageBytes) {
-    throw Object.assign(new Error('image too large'), { status: 413, publicMessage: 'Ukuran gambar maksimal 4 MiB.' });
-  }
-  return Buffer.from(await entries[0][1].arrayBuffer());
+  return { image: Buffer.from(await image.arrayBuffer()), fields };
 }
 
 function imageDimensions(data) {
@@ -138,8 +155,6 @@ function extractorFor(app) {
   if (app.config.demo) return null;
   if (!app.config.deepSeekKey) return null;
   return new ReceiptProvider({
-    baiduKey: app.config.baiduKey,
-    baiduSecret: app.config.baiduSecret,
     deepSeekKey: app.config.deepSeekKey,
     model: app.config.deepSeekModel,
     fetchImpl: app.config.receiptFetch || globalThis.fetch,
@@ -209,7 +224,7 @@ export function extractionHandlers(app) {
       if (!boundary) return res.status(400).json({ message: 'Kirim satu gambar bukti transfer.' });
       let image;
       try {
-        image = await parseSingleImage(await readRequest(req), req.get('content-type'));
+        ({ image } = await parseImageForm(await readRequest(req), req.get('content-type')));
         validateImage(image);
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.publicMessage });
@@ -226,6 +241,54 @@ export function extractionHandlers(app) {
         return responseError(res, error);
       }
       return saveExtractedDraft(app, req, res, candidate);
+    },
+
+    async structured(req, res) {
+      const contentType = String(req.get('content-type') || '');
+      if (!parseJsonContentType(contentType)) {
+        return res.status(415).json({ message: 'Kirim data draf dalam format JSON.' });
+      }
+      const keys = Object.keys(req.body || {});
+      const allowed = new Set(['amount', 'paidOn', 'payerName', 'reference', 'note', 'type', 'walletId']);
+      if (keys.some((key) => !allowed.has(key))) {
+        return res.status(400).json({ message: 'Data draf memuat bidang yang tidak dikenal.' });
+      }
+      if (keys.length === 0) return res.status(400).json({ message: 'Data draf masih kosong.' });
+      if (!Number.isSafeInteger(req.body.amount) || req.body.amount <= 0 || !isDate(String(req.body.paidOn || ''))) {
+        return res.status(400).json({ message: 'Nominal dan tanggal draf belum valid.' });
+      }
+      if (req.body.type !== undefined && req.body.type !== 'income') {
+        return res.status(400).json({ message: 'Draf bukti hanya untuk pemasukan.' });
+      }
+      return saveExtractedDraft(app, req, res, { ...req.body, type: 'income' });
+    },
+
+    async extractField(req, res) {
+      const boundary = parseMultipartBoundary(String(req.get('content-type') || ''));
+      if (!boundary) return res.status(400).json({ message: 'Kirim potongan gambar dan nama bidang.' });
+      let image, fields;
+      try {
+        ({ image, fields } = await parseImageForm(await readRequest(req), req.get('content-type'), ['field', 'context']));
+        validateImage(image);
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.publicMessage });
+        return res.status(400).json({ message: 'Foto tidak dapat dibaca.' });
+      }
+      if (!['amount', 'paidOn', 'payerName', 'reference'].includes(fields.field)) {
+        return res.status(400).json({ message: 'Bidang yang diminta tidak valid.' });
+      }
+      if (!provider && !app.config.demo) {
+        return res.status(503).json({ message: 'Layanan ekstraksi belum dikonfigurasi.' });
+      }
+      try {
+        const controller = AbortSignal.timeout(extractionTimeoutMs);
+        const value = app.config.demo
+          ? (fields.field === 'amount' ? demoIncome().amount : fields.field === 'paidOn' ? demoIncome().paidOn : fields.field === 'payerName' ? demoIncome().payerName : demoIncome().reference)
+          : await provider.extractField(image, fields.field, fields.context || '', controller);
+        return res.status(200).json({ field: fields.field, value });
+      } catch (error) {
+        return responseError(res, error);
+      }
     },
   };
 }
