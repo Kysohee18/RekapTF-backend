@@ -25,7 +25,7 @@ Untuk menjalankan konfigurasi dari berkas lokal `.env`, gunakan
 | `JWT_SECRET` | Minimal 32 byte bila memakai PostgreSQL atau rahasia yang ditetapkan sendiri |
 | `REKAP_GOOGLE_CLIENT_IDS` | Daftar OAuth client ID yang diterima, dipisah koma |
 | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | Kunci wajib untuk mode produksi. Model bawaan `deepseek-flash` |
-| `BAIDU_OCR_API_KEY`, `BAIDU_OCR_SECRET_KEY` | Keduanya diperlukan untuk ekstraksi gambar di produksi. Ekstraksi teks tetap dapat digunakan tanpa konfigurasi Baidu |
+| `REKAP_LOCAL_OCR` | Build Android memakai ML Kit secara lokal; bidang valid tidak memanggil AI. Potongan bidang/gambar utuh memakai DeepSeek vision |
 
 ## Pengujian dan image
 

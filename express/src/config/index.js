@@ -33,7 +33,5 @@ export function loadConfig(env = process.env) {
     googleClientIds: (env.REKAP_GOOGLE_CLIENT_IDS || '').split(',').map((value) => value.trim()).filter(Boolean),
     deepSeekKey: env.DEEPSEEK_API_KEY?.trim() || '',
     deepSeekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
-    baiduKey: env.BAIDU_OCR_API_KEY?.trim() || '',
-    baiduSecret: env.BAIDU_OCR_SECRET_KEY?.trim() || '',
   };
 }

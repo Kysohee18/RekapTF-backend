@@ -30,7 +30,7 @@ Lingkungan: Windows, Node.js **v24.11.0**, npm **11.21.3**, Docker 29.1.3, Postg
 | --- | --- | --- |
 | `npm ci` (dari `express`) | 0 | 97 paket, lockfile |
 | `npm run lint` | 0 | `lint OK` |
-| `REKAP_REQUIRE_POSTGRES=1 REKAP_TEST_DATABASE_URL=… npm test` | 0 | **28 lulus, 0 gagal, 0 dilewati** |
+| `REKAP_REQUIRE_POSTGRES=1 REKAP_TEST_DATABASE_URL=… npm test` | 0 | **32 lulus, 0 gagal, 0 dilewati** |
 | `REKAP_TEST_DATABASE_URL=… npm run test:postgres` | 0 | **9 lulus, 0 gagal** |
 | `npm run test:postgres` tanpa DSN | 1 | pesan bahwa uji PostgreSQL tidak dijalankan; tidak diklaim lulus |
 | `docker build -t rekaptf-express:qa .` (root) | 0 | image Express |
@@ -57,7 +57,7 @@ Satu database QA dipakai bergantian oleh image `rekaptf-fiber:qa` (port 18080) d
 
 ## Peralihan
 
-1. Siapkan staging dengan PostgreSQL terisolasi, `JWT_SECRET` sama, dan kredensial provider asli; uji APK login lama/baru, Google, kedua mode OCR, transaksi, draf, serta rekap.
+1. Siapkan staging dengan PostgreSQL terisolasi, `JWT_SECRET` sama, dan kredensial provider asli; uji APK login lama/baru, Google, tiga jalur OCR, transaksi, draf, serta rekap.
 2. Simpan image Fiber lama, konfigurasi, backup, dan referensi database sebelum cutover.
 3. Alihkan setelah health dan alur data lulus. Rollback = jalankan kembali image Fiber dengan database dan secret yang sama; skema sudah diuji kompatibel dua arah secara lokal.
 4. Verifikasi Neon/Azure dan versi image produksi pada langkah terpisah sebelum menyatakan rollback produksi aman.
