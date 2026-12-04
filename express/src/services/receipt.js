@@ -95,28 +95,31 @@ export function validateStructuredFields(result, lines) {
 // bidang kontrak, batasi panjang, dan kosongkan nilai yang meragukan.
 export function validateStructuredCandidate(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)
-      || !Number.isSafeInteger(result.amount)
-      || typeof result.paidOn !== 'string'
-      || typeof result.payerName !== 'string'
-      || typeof result.reference !== 'string') {
+      || (result.amount !== null && !Number.isSafeInteger(result.amount))
+      || (result.paidOn !== null && typeof result.paidOn !== 'string')
+      || (result.payerName !== null && typeof result.payerName !== 'string')
+      || (result.reference !== null && typeof result.reference !== 'string')) {
     throw new ReceiptError('STRUCTURE');
   }
-  if (result.amount < 0 || result.amount > 9223372036854775807n) throw new ReceiptError('STRUCTURE');
-  const payer = result.payerName.trim();
-  const reference = result.reference.trim();
+  const amount = result.amount ?? 0;
+  if (amount < 0) throw new ReceiptError('STRUCTURE');
+  const paidOn = result.paidOn?.trim() ?? '';
+  const payer = result.payerName?.trim() ?? '';
+  const reference = result.reference?.trim() ?? '';
   if ([payer, reference].some((value) => value.includes('\0') || [...value].length > 120)) {
     throw new ReceiptError('STRUCTURE');
   }
   return {
-    amount: result.amount,
-    paidOn: validDate(result.paidOn.trim()) ? result.paidOn.trim() : '',
-    payerName: payer,
-    reference,
+    amount,
+    paidOn: validDate(paidOn) ? paidOn : '',
+    payerName: payerPattern.test(payer) ? payer : '',
+    reference: referencePattern.test(reference) ? reference : '',
     note: '',
   };
 }
 
 export function validateField(field, value) {
+  if (value === null && ['amount', 'paidOn', 'payerName', 'reference'].includes(field)) return null;
   const candidate = { amount: 0, paidOn: '', payerName: '', reference: '' };
   if (field === 'amount') {
     candidate.amount = value;

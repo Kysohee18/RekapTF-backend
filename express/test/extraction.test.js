@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { createApp } from '../src/app.js';
@@ -53,17 +54,20 @@ function jpegHeader(width, height) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), frame]);
 }
 async function startApp(config = loadConfig({ REKAP_DEMO_MODE: 'true' })) {
-  const app = createApp({ store: new MemoryStore(), config });
+  const store = new MemoryStore();
+  const app = createApp({ store, config });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base: `http://127.0.0.1:${server.address().port}`, store, close: () => new Promise((resolve) => server.close(resolve)) };
 }
-async function register(base) {
-  const response = await fetch(`${base}/v1/auth/register`, {
+async function register(ctx) {
+  const email = crypto.randomUUID() + '@example.test';
+  await ctx.store.register({ id: crypto.randomUUID().replaceAll('-', ''), business: 'Usaha uji', email, passwordHash: await bcrypt.hash('fixture-123', 10) });
+  const response = await fetch(`${ctx.base}/v1/auth/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ businessName: 'Usaha uji', email: crypto.randomUUID() + '@example.test', password: 'fixture-123' }),
+    body: JSON.stringify({ email, password: 'fixture-123' }),
   });
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 200);
   return (await response.json()).accessToken;
 }
 function productionConfig(fetchImpl, overrides = {}) {
@@ -149,6 +153,7 @@ test('validasi bidang menolak nilai di luar kontrak', () => {
   assert.throws(() => validateField('amount', 1.5), (error) => error instanceof ReceiptError && error.code === 'STRUCTURE');
   assert.throws(() => validateField('paidOn', '2026-02-30'), (error) => error instanceof ReceiptError && error.code === 'STRUCTURE');
   assert.equal(validateField('payerName', 'Pembayar Contoh'), 'Pembayar Contoh');
+  assert.equal(validateField('amount', null), null);
 });
 
 test('struktur OCR menolak respons provider yang tidak valid', () => {
@@ -157,12 +162,16 @@ test('struktur OCR menolak respons provider yang tidak valid', () => {
   const candidate = validateStructuredCandidate({ amount: 125000, paidOn: '2026-02-30', payerName: '', reference: '', extra: true });
   assert.equal(candidate.paidOn, '');
   assert.equal(candidate.extra, undefined);
+  assert.deepEqual(
+    validateStructuredCandidate({ amount: null, paidOn: '2026-11-22', payerName: null, reference: null }),
+    { amount: 0, paidOn: '2026-11-22', payerName: '', reference: '', note: '' },
+  );
 });
 
 test('endpoint teks hanya menerima satu kolom text dengan bukti yang didukung', async () => {
   const app = await startApp();
   try {
-    const token = await register(app.base);
+    const token = await register(app);
     const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
     const valid = await fetch(`${app.base}/v1/drafts/extract-text`, {
       method: 'POST', headers, body: JSON.stringify({ text: 'Transfer Berhasil\nRp125.000' }),
@@ -183,13 +192,22 @@ test('endpoint draf terstruktur tidak memanggil AI dan memvalidasi nominal/tangg
   let calls = 0;
   const app = await startApp(productionConfig(async () => { calls += 1; return chat({}); }));
   try {
-    const token = await register(app.base);
+    const token = await register(app);
     const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
     const valid = await fetch(`${app.base}/v1/drafts/structured`, {
       method: 'POST', headers, body: JSON.stringify({ amount: 125000, paidOn: '2026-11-22', payerName: 'Pembayar', reference: 'REF', type: 'income' }),
     });
     assert.equal(valid.status, 201);
     assert.equal((await valid.json()).source, 'Livin’ by Mandiri');
+
+    const partial = await fetch(`${app.base}/v1/drafts/structured`, {
+      method: 'POST', headers, body: JSON.stringify({ amount: 125000, paidOn: null }),
+    });
+    assert.equal(partial.status, 201);
+    const partialDraft = await partial.json();
+    assert.equal(partialDraft.amount, 125000);
+    assert.equal(partialDraft.paidOn, '');
+    assert.equal(partialDraft.status, 'draft');
     assert.equal(calls, 0);
     const invalid = await fetch(`${app.base}/v1/drafts/structured`, {
       method: 'POST', headers, body: JSON.stringify({ amount: 0, paidOn: '2026-02-30' }),
@@ -210,7 +228,7 @@ test('endpoint gambar memakai DeepSeek vision dengan mock provider', async () =>
   });
   const app = await startApp(config);
   try {
-    const token = await register(app.base);
+    const token = await register(app);
     const form = new FormData();
     form.append('image', new Blob([pngImage(15, 15)], { type: 'image/png' }), 'receipt.png');
     const response = await fetch(`${app.base}/v1/drafts/extract`, {
@@ -231,7 +249,7 @@ test('endpoint potongan bidang mengirim hanya bidang yang diminta', async () => 
   });
   const app = await startApp(config);
   try {
-    const token = await register(app.base);
+    const token = await register(app);
     const form = new FormData();
     form.append('image', new Blob([pngImage(15, 15)], { type: 'image/png' }), 'field.png');
     form.append('field', 'paidOn');
@@ -249,7 +267,7 @@ test('endpoint gambar menolak multipart, ukuran, tipe, dan respons AI rusak', as
   const config = productionConfig(async () => chat({ amount: 125000, paidOn: '', payerName: '', reference: '' }));
   const app = await startApp(config);
   try {
-    const token = await register(app.base);
+    const token = await register(app);
     const upload = async (images, type = 'image/png', extension = 'png') => {
       const form = new FormData();
       for (const [index, image] of images.entries()) form.append('image', new Blob([image], { type }), `image-${index}.${extension}`);
@@ -271,7 +289,7 @@ test('endpoint gambar menolak multipart, ukuran, tipe, dan respons AI rusak', as
     const broken = productionConfig(async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{' } }] }));
     const brokenApp = await startApp(broken);
     try {
-      const brokenToken = await register(brokenApp.base);
+      const brokenToken = await register(brokenApp);
       const form = new FormData();
       form.append('image', new Blob([pngImage(15, 15)], { type: 'image/png' }), 'receipt.png');
       const response = await fetch(`${brokenApp.base}/v1/drafts/extract`, {

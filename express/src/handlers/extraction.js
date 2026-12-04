@@ -254,13 +254,17 @@ export function extractionHandlers(app) {
         return res.status(400).json({ message: 'Data draf memuat bidang yang tidak dikenal.' });
       }
       if (keys.length === 0) return res.status(400).json({ message: 'Data draf masih kosong.' });
-      if (!Number.isSafeInteger(req.body.amount) || req.body.amount <= 0 || !isDate(String(req.body.paidOn || ''))) {
+      const amount = req.body.amount ?? 0;
+      const paidOn = req.body.paidOn ?? '';
+      if (!Number.isSafeInteger(amount) || amount < 0 ||
+          typeof paidOn !== 'string' || (paidOn !== '' && !isDate(paidOn)) ||
+          (amount === 0 && paidOn === '')) {
         return res.status(400).json({ message: 'Nominal dan tanggal draf belum valid.' });
       }
       if (req.body.type !== undefined && req.body.type !== 'income') {
         return res.status(400).json({ message: 'Draf bukti hanya untuk pemasukan.' });
       }
-      return saveExtractedDraft(app, req, res, { ...req.body, type: 'income' });
+      return saveExtractedDraft(app, req, res, { ...req.body, amount, paidOn, type: 'income' });
     },
 
     async extractField(req, res) {

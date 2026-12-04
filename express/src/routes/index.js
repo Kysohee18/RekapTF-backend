@@ -32,7 +32,6 @@ export function registerRoutes(app) {
     }
   });
 
-  route('post', '/v1/auth/register', json, auth.register);
   route('post', '/v1/auth/login', json, auth.login);
   route('post', '/v1/auth/refresh', json, auth.refresh);
   route('post', '/v1/auth/logout', json, auth.logout);

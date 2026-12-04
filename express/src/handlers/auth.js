@@ -1,10 +1,8 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { newId } from '../repositories/memory.js';
 import { signToken, verifyToken, ACCESS_LIFETIME, REFRESH_LIFETIME } from '../services/tokens.js';
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function sessionTokens(secret, id, business) {
   return {
@@ -18,23 +16,6 @@ const dummyPasswordHash = bcrypt.hashSync('rekaptf-dummy-password', 10);
 
 export function authHandlers(app) {
   return {
-    async register(req, res) {
-      const business = (typeof req.body?.businessName === 'string' ? req.body.businessName : '').trim();
-      const email = (typeof req.body?.email === 'string' ? req.body.email : '').trim().toLowerCase();
-      const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (!business || [...business].length > 120 || !emailPattern.test(email) || email.length > 254 || [...password].length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
-        return res.status(400).json({ message: 'Isi nama usaha, email yang valid, dan kata sandi minimal 8 karakter (maksimal 72 byte).' });
-      }
-      const id = newId();
-      const pair = sessionTokens(app.secret, id, business);
-      try {
-        await app.store.register({ id, business, email, passwordHash: await bcrypt.hash(password, 10), refreshHash: sha256(pair.refreshToken) });
-      } catch (err) {
-        if (err.code === 'CONFLICT') return res.status(409).json({ message: 'Email sudah terdaftar.' });
-        throw err;
-      }
-      return res.status(201).json(pair);
-    },
     async login(req, res) {
       const email = (typeof req.body?.email === 'string' ? req.body.email : '').trim().toLowerCase();
       const password = typeof req.body?.password === 'string' ? req.body.password : '';

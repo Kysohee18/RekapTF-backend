@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import { randomBytes } from 'node:crypto';
 import { PostgresStore } from '../src/repositories/postgres.js';
@@ -39,8 +40,9 @@ if (!testDatabaseUrl) {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
   const register = async (ctx, email) => {
-    const res = await call(ctx, 'POST', '/v1/auth/register', '', { businessName: 'Usaha PG', email, password: 'fixture-123' });
-    assert.equal(res.status, 201);
+    await ctx.store.register({ id: id(), business: 'Usaha PG', email, passwordHash: await bcrypt.hash('fixture-123', 10) });
+    const res = await call(ctx, 'POST', '/v1/auth/login', '', { email, password: 'fixture-123' });
+    assert.equal(res.status, 200);
     return res.body;
   };
   const id = () => crypto.randomUUID().replaceAll('-', '');

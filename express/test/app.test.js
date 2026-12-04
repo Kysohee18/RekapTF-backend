@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { MemoryStore } from '../src/repositories/memory.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config/index.js';
@@ -11,7 +12,7 @@ async function start() {
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { base, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base, store, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 const call = async (base, method, path, token, body) => {
   const response = await fetch(base + path, {
@@ -22,11 +23,11 @@ const call = async (base, method, path, token, body) => {
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null };
 };
-async function account(base, email) {
-  const res = await call(base, 'POST', '/v1/auth/register', '', {
-    businessName: 'Usaha Uji', email, password: 'fixture-123',
-  });
-  assert.equal(res.status, 201);
+async function account(ctx, email) {
+  const id = crypto.randomUUID().replaceAll('-', '');
+  await ctx.store.register({ id, business: 'Usaha Uji', email, passwordHash: await bcrypt.hash('fixture-123', 10) });
+  const res = await call(ctx.base, 'POST', '/v1/auth/login', '', { email, password: 'fixture-123' });
+  assert.equal(res.status, 200);
   return res.body;
 }
 const id = () => crypto.randomUUID().replaceAll('-', '');
@@ -36,7 +37,7 @@ test('health dan registrasi membuat dompet bawaan', async () => {
   try {
     const health = await call(app.base, 'GET', '/health');
     assert.deepEqual(health.body, { status: 'ok', mode: 'demo', storage: 'memory' });
-    const pair = await account(app.base, 'owner@example.test');
+    const pair = await account(app, 'owner@example.test');
     const wallets = await call(app.base, 'GET', '/v1/wallets', pair.accessToken);
     assert.equal(wallets.body.items.length, 1);
     assert.equal(wallets.body.items[0].isDefault, true);
@@ -48,7 +49,7 @@ test('health dan registrasi membuat dompet bawaan', async () => {
 test('transaksi manual idempoten dan rekap pemasukan-saja', async () => {
   const app = await start();
   try {
-    const pair = await account(app.base, 'tx@example.test');
+    const pair = await account(app, 'tx@example.test');
     const requestId = id();
     const first = await call(app.base, 'POST', '/v1/transactions', pair.accessToken, {
       requestId, amount: 100000, paidOn: '2026-11-10',
@@ -69,7 +70,7 @@ test('transaksi manual idempoten dan rekap pemasukan-saja', async () => {
     const stats = await call(app.base, 'GET', '/v1/recap/stats?from=2026-11-01&to=2026-11-30', pair.accessToken);
     assert.deepEqual({ income: stats.body.income, expense: stats.body.expense, net: stats.body.net, count: stats.body.count },
       { income: 100000, expense: 40000, net: 60000, count: 2 });
-    const other = await account(app.base, 'other@example.test');
+    const other = await account(app, 'other@example.test');
     const isolation = await call(app.base, 'GET', '/v1/transactions', other.accessToken);
     assert.equal(isolation.body.items.length, 0);
   } finally { await app.close(); }
@@ -78,7 +79,7 @@ test('transaksi manual idempoten dan rekap pemasukan-saja', async () => {
 test('kategori beda jenis ditolak dan ekstraksi draf bisa dikonfirmasi ulang', async () => {
   const app = await start();
   try {
-    const pair = await account(app.base, 'draft@example.test');
+    const pair = await account(app, 'draft@example.test');
     const category = await call(app.base, 'POST', '/v1/categories', pair.accessToken, { name: 'Belanja', type: 'expense' });
     assert.equal(category.status, 201);
     const rejected = await call(app.base, 'POST', '/v1/transactions', pair.accessToken, {
