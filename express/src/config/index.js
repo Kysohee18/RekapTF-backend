@@ -26,6 +26,7 @@ export function loadConfig(env = process.env) {
 
   return {
     demo,
+    swaggerEnabled: env.REKAP_SWAGGER_ENABLED?.trim() === 'true',
     host: host || '0.0.0.0',
     port,
     databaseUrl,

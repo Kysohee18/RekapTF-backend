@@ -1,4 +1,5 @@
 import express from 'express';
+import { registerSwagger } from './swagger.js';
 import { registerRoutes } from './routes/index.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { serializeInteger } from './services/json.js';
@@ -18,6 +19,7 @@ export function createApp({ store, config }) {
     res.set('X-Content-Type-Options', 'nosniff');
     next();
   });
+  if (config.swaggerEnabled) registerSwagger(app);
   registerRoutes(app);
   app.use(notFound);
   app.use(errorHandler);

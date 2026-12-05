@@ -1,0 +1,5786 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "RekapTF API",
+    "version": "0.1.0",
+    "description": "Kontrak REST/JSON backend RekapTF Express disusun dari router dan handler. Local Swagger runner menggunakan data demo lokal. Google, AI, dan PostgreSQL memerlukan konfigurasi terkait."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8080",
+      "description": "Swagger runner lokal saja."
+    }
+  ],
+  "tags": [
+    {
+      "name": "System"
+    },
+    {
+      "name": "Authentication"
+    },
+    {
+      "name": "Evidence"
+    },
+    {
+      "name": "Reference data"
+    },
+    {
+      "name": "Wallets"
+    },
+    {
+      "name": "Transactions"
+    },
+    {
+      "name": "Recaps"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Periksa kesehatan",
+        "description": "Memeriksa koneksi penyimpanan. Tanpa autentikasi.",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "API/storage siap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                },
+                "example": {
+                  "status": "ok",
+                  "mode": "production",
+                  "storage": "postgres"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Penyimpanan sedang tidak tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Penyimpanan sedang tidak tersedia."
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "summary": "HEAD Periksa kesehatan",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "System"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "API/storage siap. Respons tanpa isi."
+          },
+          "503": {
+            "description": "Penyimpanan sedang tidak tersedia. Respons tanpa isi."
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "summary": "Masuk akun lama",
+        "description": "Login email hanya tersedia untuk akun lama.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Sesi diterbitkan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Email atau kata sandi salah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Email atau kata sandi salah."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              },
+              "example": {
+                "email": "pemilik@example.test",
+                "password": "<password>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "summary": "Perbarui sesi",
+        "description": "Rotasi refresh token.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Sesi diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi berakhir.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi berakhir."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshInput"
+              },
+              "example": {
+                "refreshToken": "<refresh-token>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "summary": "Keluar",
+        "description": "Cabut refresh token. Token invalid berakhir 204.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "204": {
+            "description": "Sesi dicabut."
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshInput"
+              },
+              "example": {
+                "refreshToken": "<refresh-token>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google": {
+      "post": {
+        "summary": "Masuk atau daftar dengan Google",
+        "description": "Memverifikasi ID token. Akun baru memakai klaim nama Google dan mendapat dompet bawaan.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Sesi akun tertaut.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Akun baru dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Input Google tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Input Google tidak valid.",
+                  "code": "google_input_invalid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token Google tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Token Google tidak valid.",
+                  "code": "google_token_invalid"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email sudah terdaftar. Tautkan akun lama.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Email sudah terdaftar. Tautkan akun lama.",
+                  "code": "email_registered"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Pemeriksaan Google atau pemrosesan akun gagal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Masuk dengan Google gagal. Coba lagi.",
+                  "code": "google_unavailable"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verifikator Google belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Verifikator Google belum dikonfigurasi.",
+                  "code": "google_not_configured"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleInput"
+              },
+              "example": {
+                "idToken": "<google-id-token>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google/link": {
+      "post": {
+        "summary": "Tautkan Google ke akun lama",
+        "description": "Membutuhkan kata sandi akun lama dan email Google yang sama.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Google tertaut.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Input tautan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Input tautan tidak valid.",
+                  "code": "google_input_invalid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Kredensial salah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Kredensial salah.",
+                  "code": "credentials_invalid"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email berbeda atau Google sudah tertaut.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Email berbeda atau Google sudah tertaut.",
+                  "code": "google_email_mismatch"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Pemeriksaan Google atau pemrosesan akun gagal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Masuk dengan Google gagal. Coba lagi.",
+                  "code": "google_unavailable"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verifikator Google belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Verifikator Google belum dikonfigurasi."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLinkInput"
+              },
+              "example": {
+                "idToken": "<google-id-token>",
+                "email": "pemilik@example.test",
+                "password": "<password>"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account": {
+      "get": {
+        "summary": "Baca profil akun",
+        "description": "Mengembalikan nama usaha dan role.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Profil akun.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca profil akun",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Authentication"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Profil akun. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/categories": {
+      "post": {
+        "summary": "Buat categories",
+        "description": "Membuat data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "201": {
+            "description": "Berhasil dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                },
+                "example": {
+                  "name": "Penjualan",
+                  "type": "income",
+                  "note": "Penjualan produk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              },
+              "example": {
+                "name": "Penjualan",
+                "type": "income",
+                "note": "Penjualan produk"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "summary": "Daftar categories",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListCategory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar categories",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Reference data"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/categories/{id}": {
+      "get": {
+        "summary": "Baca categories",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah categories",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryInput"
+              },
+              "example": {
+                "name": "Penjualan",
+                "type": "income",
+                "note": "Penjualan produk"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus categories",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca categories",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Reference data"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/payers": {
+      "post": {
+        "summary": "Buat payers",
+        "description": "Membuat data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "201": {
+            "description": "Berhasil dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payer"
+                },
+                "example": {
+                  "name": "Pembayar Contoh",
+                  "note": "Pembayaran pesanan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayerInput"
+              },
+              "example": {
+                "name": "Pembayar Contoh",
+                "note": "Pembayaran pesanan"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "summary": "Daftar payers",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPayer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar payers",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Reference data"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/payers/{id}": {
+      "get": {
+        "summary": "Baca payers",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah payers",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayerInput"
+              },
+              "example": {
+                "name": "Pembayar Contoh",
+                "note": "Pembayaran pesanan"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus payers",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Reference data"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca payers",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Reference data"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/wallets": {
+      "post": {
+        "summary": "Buat wallets",
+        "description": "Membuat data milik akun aktif.",
+        "tags": [
+          "Wallets"
+        ],
+        "responses": {
+          "201": {
+            "description": "Berhasil dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wallet"
+                },
+                "example": {
+                  "name": "Dompet kas",
+                  "note": "Pemasukan tunai",
+                  "archived": false,
+                  "isDefault": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WalletInput"
+              },
+              "example": {
+                "name": "Dompet kas",
+                "note": "Pemasukan tunai",
+                "archived": false,
+                "isDefault": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "summary": "Daftar wallets",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Wallets"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWallet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar wallets",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Wallets"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/wallets/{id}": {
+      "get": {
+        "summary": "Baca wallets",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Wallets"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wallet"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah wallets",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Wallets"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wallet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WalletInput"
+              },
+              "example": {
+                "name": "Dompet kas",
+                "note": "Pemasukan tunai",
+                "archived": false,
+                "isDefault": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus wallets",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Wallets"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca wallets",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Wallets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/saved-recaps": {
+      "post": {
+        "summary": "Buat saved-recaps",
+        "description": "Membuat data milik akun aktif.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "201": {
+            "description": "Berhasil dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecap"
+                },
+                "example": {
+                  "name": "Rekap November",
+                  "period": "month",
+                  "from": "2026-11-01",
+                  "to": "2026-11-30"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedRecapInput"
+              },
+              "example": {
+                "name": "Rekap November",
+                "period": "month",
+                "from": "2026-11-01",
+                "to": "2026-11-30"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "summary": "Daftar saved-recaps",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSavedRecap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar saved-recaps",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Recaps"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/saved-recaps/{id}": {
+      "get": {
+        "summary": "Baca saved-recaps",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecap"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah saved-recaps",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRecap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedRecapInput"
+              },
+              "example": {
+                "name": "Rekap November",
+                "period": "month",
+                "from": "2026-11-01",
+                "to": "2026-11-30"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus saved-recaps",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca saved-recaps",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Recaps"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts": {
+      "get": {
+        "summary": "Daftar drafts",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar drafts",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Evidence"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/{id}": {
+      "get": {
+        "summary": "Baca drafts",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah drafts",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              },
+              "example": {
+                "amount": 125000,
+                "paidOn": "2026-11-22",
+                "payerName": "Pembayar",
+                "reference": "REF-001",
+                "note": "Pesanan",
+                "type": "income",
+                "walletId": "2123456789abcdef0123456789abcdef"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus drafts",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca drafts",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Evidence"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/transactions": {
+      "get": {
+        "summary": "Daftar transactions",
+        "description": "Mengembalikan data milik akun aktif dalam items.",
+        "tags": [
+          "Transactions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTransaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Filter tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Tanggal awal inklusif YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Tanggal akhir inklusif YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Catat transaksi manual",
+        "description": "Gunakan requestId 32 digit heksadesimal yang sama untuk retry. Replay mengembalikan transaksi yang sama berstatus 200.",
+        "tags": [
+          "Transactions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Replay idempoten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                },
+                "example": {
+                  "id": "3123456789abcdef0123456789abcdef",
+                  "amount": 125000,
+                  "paidOn": "2026-11-22",
+                  "payerName": "Pembayar",
+                  "reference": "REF-001",
+                  "note": "Pesanan",
+                  "source": "Manual",
+                  "categoryId": "",
+                  "payerId": "",
+                  "type": "income",
+                  "walletId": "2123456789abcdef0123456789abcdef"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Data transaksi atau requestId tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data transaksi atau requestId tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "requestId digunakan oleh sumber transaksi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "requestId digunakan oleh sumber transaksi lain."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualTransactionInput"
+              },
+              "example": {
+                "amount": 125000,
+                "paidOn": "2026-11-22",
+                "payerName": "Pembayar",
+                "reference": "REF-001",
+                "note": "Pesanan",
+                "type": "income",
+                "walletId": "2123456789abcdef0123456789abcdef",
+                "requestId": "4123456789abcdef0123456789abcdef"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Daftar transactions",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Kata kunci pencarian.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Tanggal awal inklusif YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Tanggal akhir inklusif YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar tersedia. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Filter tidak valid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/transactions/{id}": {
+      "get": {
+        "summary": "Baca transactions",
+        "description": "Membaca satu data milik akun aktif.",
+        "tags": [
+          "Transactions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Metode tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Metode tidak didukung."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Ubah transactions",
+        "description": "Memperbarui data milik akun aktif.",
+        "tags": [
+          "Transactions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil diperbarui.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Permintaan tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai pada draf atau pemasukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai pada draf atau pemasukan."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionInput"
+              },
+              "example": {
+                "amount": 125000,
+                "paidOn": "2026-11-22",
+                "payerName": "Pembayar",
+                "reference": "REF-001",
+                "note": "Pesanan",
+                "type": "income",
+                "walletId": "2123456789abcdef0123456789abcdef"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Hapus transactions",
+        "description": "Menghapus data milik akun aktif. Dompet yang terkait dapat diarsipkan.",
+        "tags": [
+          "Transactions"
+        ],
+        "responses": {
+          "204": {
+            "description": "Terhapus atau diarsipkan."
+          },
+          "400": {
+            "description": "Dompet bawaan tidak dapat dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Dompet bawaan tidak dapat dihapus."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Data tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Data masih dipakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data masih dipakai."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca transactions",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Data ditemukan. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "404": {
+            "description": "Data tidak ditemukan. Respons tanpa isi."
+          },
+          "405": {
+            "description": "Metode tidak didukung. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/extract-text": {
+      "post": {
+        "summary": "Buat draf dari teks OCR",
+        "description": "Satu properti text, maksimal 8 KiB UTF-8. Android memetakan bukti dengan ML Kit sebelum memakai jalur AI.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "201": {
+            "description": "Draf dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Teks kosong, invalid, atau properti tambahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Teks kosong, invalid, atau properti tambahan."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Maksimum teks OCR 8 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Maksimum teks OCR 8 KiB."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bukti di luar cakupan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Bukti di luar cakupan."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI gagal menyusun draf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "AI gagal menyusun draf."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ekstraksi belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Ekstraksi belum dikonfigurasi."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractTextInput"
+              },
+              "example": {
+                "text": "Transfer Berhasil\nNominal: Rp125.000\nTanggal: 2026-11-22"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/structured": {
+      "post": {
+        "summary": "Simpan draf hasil lokal",
+        "description": "Simpan hasil ML Kit tanpa AI. Nominal atau tanggal harus tersedia dan valid.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "201": {
+            "description": "Draf lokal dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Data draf tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data draf tidak valid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type harus JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Content-Type harus JSON."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StructuredDraftInput"
+              },
+              "example": {
+                "amount": 125000,
+                "paidOn": "2026-11-22",
+                "payerName": "Pembayar",
+                "reference": "REF-001"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/extract-field": {
+      "post": {
+        "summary": "Ekstrak satu bidang dari crop",
+        "description": "Android memberi crop hasil lokasi label ML Kit. value null berarti belum terbaca.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Bidang diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractFieldResult"
+                },
+                "example": {
+                  "field": "amount",
+                  "value": 125000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Multipart atau bidang invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Multipart atau bidang invalid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Gambar maksimal 4 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Gambar maksimal 4 MiB."
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Gunakan JPEG/PNG.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Gunakan JPEG/PNG."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bukti atau dimensi tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Bukti atau dimensi tidak didukung."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ekstraksi AI gagal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Ekstraksi AI gagal."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ekstraksi belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Ekstraksi belum dikonfigurasi."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "image",
+                  "field"
+                ],
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "JPEG/PNG tunggal, maksimal 4 MiB, dimensi 15–4096 piksel."
+                  },
+                  "field": {
+                    "type": "string",
+                    "enum": [
+                      "amount",
+                      "paidOn",
+                      "payerName",
+                      "reference"
+                    ]
+                  },
+                  "context": {
+                    "type": "string",
+                    "description": "Opsional, maksimal 2 KiB UTF-8."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/extract": {
+      "post": {
+        "summary": "Ekstrak bukti utuh dengan AI",
+        "description": "Fallback untuk satu bukti didukung yang strukturnya tidak dapat dipetakan. Mengembalikan draf untuk ditinjau.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "201": {
+            "description": "Draf dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Multipart atau bidang invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Multipart atau bidang invalid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Gambar maksimal 4 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Gambar maksimal 4 MiB."
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Gunakan JPEG/PNG.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Gunakan JPEG/PNG."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bukti atau dimensi tidak didukung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Bukti atau dimensi tidak didukung."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Ekstraksi AI gagal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Ekstraksi AI gagal."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ekstraksi belum dikonfigurasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Ekstraksi belum dikonfigurasi."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "JPEG/PNG tunggal, maksimal 4 MiB, dimensi 15–4096 piksel."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/drafts/{id}/confirm": {
+      "post": {
+        "summary": "Konfirmasi draf",
+        "description": "Konversi draf ke transaksi atomik. Retry mengembalikan hasil sebelumnya.",
+        "tags": [
+          "Evidence"
+        ],
+        "responses": {
+          "200": {
+            "description": "Replay konfirmasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Transaksi dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Data transaksi invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Data transaksi invalid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Draf tidak ditemukan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Draf tidak ditemukan."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Draf sudah dikonversi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Draf sudah dikonversi."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmDraftInput"
+              },
+              "example": {
+                "amount": 125000,
+                "paidOn": "2026-11-22",
+                "payerName": "Pembayar",
+                "reference": "REF-001",
+                "note": "Pesanan",
+                "type": "income",
+                "walletId": "2123456789abcdef0123456789abcdef"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID 32 digit heksadesimal.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            },
+            "example": "0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/recap": {
+      "get": {
+        "summary": "Baca rekap pemasukan",
+        "description": "Total pemasukan dan items menurut rentang dan dompet opsional.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "200": {
+            "description": "Rekap dihitung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rentang/dompet invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Rentang/dompet invalid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Awal tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Akhir tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          },
+          {
+            "name": "walletId",
+            "in": "query",
+            "required": false,
+            "description": "ID dompet opsional.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca rekap pemasukan",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Recaps"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Awal tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Akhir tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          },
+          {
+            "name": "walletId",
+            "in": "query",
+            "required": false,
+            "description": "ID dompet opsional.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rekap dihitung. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Rentang/dompet invalid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/recap/stats": {
+      "get": {
+        "summary": "Baca statistik rekap",
+        "description": "Income, expense, net dan jumlah menurut rentang/dompet.",
+        "tags": [
+          "Recaps"
+        ],
+        "responses": {
+          "200": {
+            "description": "Statistik dihitung.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapStats"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rentang/dompet invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Rentang/dompet invalid."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Sesi tidak valid. Silakan masuk kembali."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Permintaan tidak dapat diproses."
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Awal tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Akhir tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          },
+          {
+            "name": "walletId",
+            "in": "query",
+            "required": false,
+            "description": "ID dompet opsional.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "head": {
+        "summary": "HEAD Baca statistik rekap",
+        "description": "Express memakai handler GET tanpa body.",
+        "tags": [
+          "Recaps"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Awal tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Akhir tanggal inklusif.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          },
+          {
+            "name": "walletId",
+            "in": "query",
+            "required": false,
+            "description": "ID dompet opsional.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Statistik dihitung. Respons tanpa isi."
+          },
+          "400": {
+            "description": "Rentang/dompet invalid. Respons tanpa isi."
+          },
+          "401": {
+            "description": "Sesi tidak valid. Silakan masuk kembali. Respons tanpa isi."
+          },
+          "500": {
+            "description": "Permintaan tidak dapat diproses. Respons tanpa isi."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Pakai accessToken. Refresh token untuk refresh/logout."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "mode",
+          "storage"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "storage": {
+            "type": "string"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "businessName"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "businessName": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginInput": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "RefreshInput": {
+        "type": "object",
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        }
+      },
+      "GoogleInput": {
+        "type": "object",
+        "required": [
+          "idToken"
+        ],
+        "properties": {
+          "idToken": {
+            "type": "string"
+          }
+        }
+      },
+      "GoogleLinkInput": {
+        "type": "object",
+        "required": [
+          "idToken",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "idToken": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "businessName",
+          "role"
+        ],
+        "properties": {
+          "businessName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          }
+        }
+      },
+      "CategoryInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          }
+        }
+      },
+      "Payer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "PayerInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "Wallet": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note",
+          "archived",
+          "isDefault"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WalletInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SavedRecap": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "period",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "custom"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "SavedRecapInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "period",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "custom"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Record": {
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "paidOn",
+          "payerName",
+          "reference",
+          "note",
+          "source",
+          "categoryId",
+          "payerId",
+          "type",
+          "walletId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9223372036854776000
+          },
+          "paidOn": {
+            "type": "string",
+            "description": "ISO date, kosong untuk draf yang belum terbaca."
+          },
+          "payerName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "Manual",
+              "Livin’ by Mandiri"
+            ]
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          },
+          "walletId": {
+            "type": "string"
+          }
+        }
+      },
+      "Draft": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Record"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "converted"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Transaction": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Record"
+          }
+        ]
+      },
+      "ManualTransactionInput": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "amount",
+          "paidOn"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$",
+            "description": "Stable idempotency key reused for retry."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854776000
+          },
+          "paidOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "payerName": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "categoryId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "payerId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          },
+          "walletId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{32}$"
+          }
+        }
+      },
+      "ConfirmDraftInput": {
+        "type": "object",
+        "required": [
+          "amount",
+          "paidOn"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "paidOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "payerName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "payerId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income"
+            ]
+          },
+          "walletId": {
+            "type": "string"
+          }
+        }
+      },
+      "StructuredDraftInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "paidOn": {
+            "type": "string"
+          },
+          "payerName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income"
+            ]
+          },
+          "walletId": {
+            "type": "string"
+          }
+        }
+      },
+      "ExtractTextInput": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Maksimum 8 KiB UTF-8."
+          }
+        }
+      },
+      "ExtractFieldResult": {
+        "type": "object",
+        "required": [
+          "field",
+          "value"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          }
+        }
+      },
+      "ListCategory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          }
+        }
+      },
+      "ListPayer": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payer"
+            }
+          }
+        }
+      },
+      "ListWallet": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wallet"
+            }
+          }
+        }
+      },
+      "ListSavedRecap": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedRecap"
+            }
+          }
+        }
+      },
+      "ListDraft": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Draft"
+            }
+          }
+        }
+      },
+      "ListTransaction": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transaction"
+            }
+          }
+        }
+      },
+      "Recap": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "total",
+          "count",
+          "items"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "walletId": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transaction"
+            }
+          }
+        }
+      },
+      "RecapStats": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "income",
+          "expense",
+          "net",
+          "count",
+          "incomeCount",
+          "expenseCount",
+          "items"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "income": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expense": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "incomeCount": {
+            "type": "integer"
+          },
+          "expenseCount": {
+            "type": "integer"
+          },
+          "walletId": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transaction"
+            }
+          }
+        }
+      },
+      "DraftInput": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9223372036854776000
+          },
+          "paidOn": {
+            "type": "string",
+            "description": "ISO date, kosong untuk draf yang belum terbaca."
+          },
+          "payerName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          },
+          "walletId": {
+            "type": "string"
+          }
+        }
+      },
+      "TransactionInput": {
+        "type": "object",
+        "required": [
+          "amount",
+          "paidOn"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854776000
+          },
+          "paidOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "payerName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ]
+          },
+          "walletId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

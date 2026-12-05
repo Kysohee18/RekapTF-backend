@@ -4,3 +4,6 @@
 !express/package-lock.json
 !express/src/
 !express/src/**
+
+!docs/
+!docs/openapi.json
