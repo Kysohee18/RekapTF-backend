@@ -1,6 +1,6 @@
 # RekapTF Backend
 
-API RekapTF berjalan di Node.js 24 dengan Express dan PostgreSQL.
+API RekapTF berjalan di Node.js 24 dengan Express dan PostgreSQL. Akun baru hanya melalui Google Sign-In; akun lama tetap dapat masuk dengan kata sandi untuk penautan Google.
 Kode aplikasi, konfigurasi, dan pengujian ada di [express/](express/).
 
 ## Pengembangan lokal
@@ -20,12 +20,12 @@ Untuk menjalankan konfigurasi dari berkas lokal `.env`, gunakan
 | Variabel | Penggunaan |
 | --- | --- |
 | `REKAP_DEMO_MODE` | `true` untuk data ekstraksi demo, `false` untuk penyedia OCR/AI |
-| `ADDR`, `PORT` | `ADDR` menerima alamat dan port seperti `127.0.0.1:8080`. Pada mode produksi, `PORT` dipakai untuk bind publik jika `ADDR` kosong |
+| `ADDR`, `PORT` | `ADDR` menerima alamat dan port seperti `127.0.0.1:8080`. Pada mode produksi, `PORT` dipakai untuk bind publik jika `ADDR` kosong; Container Apps memakai `PORT=8080` dan target port ingress 8080 |
 | `DATABASE_URL` | PostgreSQL. Mode demo juga bisa memakai PostgreSQL untuk pengujian lokal |
 | `JWT_SECRET` | Minimal 32 byte bila memakai PostgreSQL atau rahasia yang ditetapkan sendiri |
 | `REKAP_GOOGLE_CLIENT_IDS` | Daftar OAuth client ID yang diterima, dipisah koma |
 | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | Kunci wajib untuk mode produksi. Model bawaan `deepseek-flash` |
-| `BAIDU_OCR_API_KEY`, `BAIDU_OCR_SECRET_KEY` | Keduanya diperlukan untuk ekstraksi gambar di produksi. Ekstraksi teks tetap dapat digunakan tanpa konfigurasi Baidu |
+| `REKAP_LOCAL_OCR` | Build Android memakai ML Kit secara lokal; bidang valid tidak memanggil AI. Potongan bidang/gambar utuh memakai DeepSeek vision |
 
 ## Pengujian dan image
 
@@ -41,6 +41,100 @@ Atur `REKAP_TEST_DATABASE_URL` ke database QA tersendiri untuk menjalankan
 `docker build -t rekaptf-backend:local .`. Image membuka port 8080 dan memakai
 mode produksi. Berikan rahasia lewat konfigurasi runtime Azure atau lingkungan
 Docker.
+
+## Azure Container Apps dan Neon staging
+
+Runbook ini untuk **staging saja** dan belum membuktikan deploy berhasil. Nama
+resource group yang direncanakan adalah `rg-rekaptf-staging` di **Southeast
+Asia**; pastikan resource group dan kuota langganan benar-benar tersedia sebelum
+membuat resource. Jangan memakai Neon branch `production`, menyalin `express/.env`
+ke image/Azure, atau menaruh nilai rahasia di command line, commit, tiket, maupun
+log.
+
+### 1. Siapkan image yang dapat dilacak
+
+Jalankan setelah perubahan backend lolos QA dan sudah berada pada commit yang
+akan dirilis. Gunakan Azure Container Registry (ACR) yang namanya unik secara
+global. Tag image dengan SHA commit penuh, bukan `latest` atau tag `staging` yang
+akan ditimpa:
+
+```powershell
+$registryName = "<nama-acr-unik>"
+$imageTag = (git rev-parse HEAD).Trim()
+$image = "$registryName.azurecr.io/rekaptf-express:$imageTag"
+
+az acr login --name $registryName
+docker build -t $image .
+docker push $image
+az acr repository update --name $registryName --image "rekaptf-express:$imageTag" --write-enabled false
+```
+
+Perintah terakhir mengunci tag yang sudah didorong agar tidak tertimpa; simpan
+SHA commit, tag, dan digest image sebagai catatan rilis. Akun yang menjalankan
+`az acr login` perlu hak push ke ACR. Untuk Container App, gunakan **user-assigned
+managed identity** khusus pull image: buat identity, berikan role `AcrPull` pada
+scope ACR, lalu pilih identity itu sebagai autentikasi registry saat membuat
+Container App. Jangan aktifkan admin user ACR hanya untuk mempermudah pull.
+Lihat [panduan pull image ACR dengan managed identity](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity-image-pull)
+dan [praktik tag image ACR](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-image-tag-version).
+
+### 2. Buat Container Apps environment dan Container App
+
+Di Azure Portal, pilih langganan Azure for Students dan resource group
+`rg-rekaptf-staging`. Buat Container Apps environment di Southeast Asia, lalu
+buat Container App `rekaptf-staging` menggunakan image penuh dari langkah 1.
+Atur registry ke ACR tersebut dan autentikasi pull dengan user-assigned identity
+ber-role `AcrPull`.
+
+Aktifkan ingress **External** dengan transport **Auto**, target port container
+**8080**, dan `Allow insecure connections` **off**. Dengan begitu ingress
+menerima HTTPS dan mengarahkan trafik ke port Express 8080. Container image
+menetapkan `PORT=8080`; jangan set `ADDR` ke loopback. Lihat [konfigurasi ingress
+Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to).
+
+### 3. Atur konfigurasi dan secret runtime
+
+Simpan secret lewat **Container App → Secrets** di Azure Portal. Pada konfigurasi
+environment variable, pilih referensi secret untuk variabel rahasia; jangan
+menempel nilainya di command deployment. Gunakan nama secret bebas seperti
+`neon-staging-url`, `jwt-secret`, dan `deepseek-api-key`, dengan pemetaan:
+
+| Environment variable | Sumber | Persyaratan staging |
+| --- | --- | --- |
+| `DATABASE_URL` | Secret `neon-staging-url` | Connection string dari branch Neon **staging** yang sudah diverifikasi; TLS aktif (`sslmode=require`). Jangan gunakan `production`. |
+| `JWT_SECRET` | Secret `jwt-secret` | Minimal 32 byte; buat nilai khusus staging. |
+| `DEEPSEEK_API_KEY` | Secret `deepseek-api-key` | Kunci khusus environment staging. |
+| `PORT` | Nilai biasa | `8080`. |
+| `REKAP_DEMO_MODE` | Nilai biasa | `false`. |
+| `DEEPSEEK_MODEL` | Nilai biasa | `deepseek-flash` kecuali model staging telah disetujui berbeda. |
+| `REKAP_GOOGLE_CLIENT_IDS` | Nilai biasa | Web OAuth client ID yang cocok dengan APK staging; daftar dipisah koma bila lebih dari satu. |
+
+Jangan membuat atau mengunggah `.env` ke Azure. Berkas `.env` lokal bukan sumber
+konfigurasi deployment. Pastikan koneksi Neon yang dipilih memang branch staging
+dengan memeriksa project/branch di Neon Console tanpa menyalin URL-nya ke log.
+
+### 4. Verifikasi revision dan rencana rollback
+
+Sesudah revision aktif, periksa `GET https://<fqdn>/health`. Terima hanya respons
+`status=ok`, `mode=production`, dan `storage=postgres`; periksa log revision
+untuk memastikan startup/migrasi berhasil dan tidak mencetak secret. Uji endpoint
+dengan APK staging dan data uji, bukan data pengguna. Kode menjalankan migrasi
+saat startup, jadi catat skema Neon sebelum perubahan dan pastikan migrasi sesuai
+dengan versi backend yang dirilis.
+
+Sebelum mengalihkan trafik, catat revision Express sebelumnya yang **sudah diuji
+dengan APK dan skema Neon staging**. Jika revision baru gagal, arahkan trafik
+kembali ke revision Express kompatibel tersebut melalui Revisions and replicas.
+Jangan menganggap rollback mengembalikan perubahan skema database. APK saat ini
+menggunakan endpoint `/v1/drafts/structured`, `/v1/drafts/extract-field`, dan
+`/v1/drafts/extract`; revision rollback harus menyediakan kontrak itu. Rollback
+ke Fiber memerlukan pasangan APK yang kompatibel dan QA terpisah.
+
+Setelah deploy staging, jalankan **AT-09 Staging Checks** dari SRS RekapTF v0.17.
+Catat URL HTTPS, hasil `/health`, pembuatan akun dan sesi sesuai kontrak Google,
+persistensi transaksi, pembacaan rekap dari APK, dan akses setelah layanan
+dimulai ulang. Lampirkan hasil aktual per langkah, versi APK, revision, dan
+digest image yang diuji.
 
 Lihat [kontrak API](docs/kontrak-api.md) dan [serah terima Express](express/docs/serah-terima-express.md)
 untuk detail migrasi, bukti pengujian, dan syarat untuk peralihan backend.

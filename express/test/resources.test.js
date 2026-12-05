@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
@@ -13,7 +14,8 @@ const recap = '/v1/recap?from=' + date + '&to=' + date;
 
 test('rute Fiber, dompet, referensi akun, pencarian, dan replay draf', async (t) => {
   const config = loadConfig({});
-  const server = createApp({ store: new MemoryStore(), config }).listen(0, '127.0.0.1');
+  const store = new MemoryStore();
+  const server = createApp({ store, config }).listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -29,10 +31,12 @@ test('rute Fiber, dompet, referensi akun, pencarian, dan replay draf', async (t)
     return bodyText;
   }
   const json = async (...args) => JSON.parse(await call(...args));
-  const owner = JSON.parse(await call('POST', '/v1/auth/register', 201,
-    { businessName: 'Toko', email: 'owner@example.test', password: 'qa-fixture' })).accessToken;
-  const other = JSON.parse(await call('POST', '/v1/auth/register', 201,
-    { businessName: 'Lain', email: 'other@example.test', password: 'qa-fixture' })).accessToken;
+  async function login(email) {
+    await store.register({ id: id(), business: 'Toko ' + email, email, passwordHash: await bcrypt.hash('qa-fixture', 10) });
+    return JSON.parse(await call('POST', '/v1/auth/login', 200, { email, password: 'qa-fixture' })).accessToken;
+  }
+  const owner = await login('owner@example.test');
+  const other = await login('other@example.test');
 
   assert.equal(await call('HEAD', '/health', 200), '');
   assert.equal(await call('HEAD', '/v1/account', 200, undefined, owner), '');

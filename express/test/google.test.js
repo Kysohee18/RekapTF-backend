@@ -106,14 +106,14 @@ test('Google key cache refreshes unknown key IDs and reuses downloaded keys', as
 
 test('Google sign-in creates one account, rejects email collisions, and reuses linked identity', async () => {
   const identities = new Map([
-    ['google-a', { issuer: 'https://accounts.google.com', subject: 'google-subject-a', email: 'a@example.test', emailVerified: true }],
-    ['google-b', { issuer: 'https://accounts.google.com', subject: 'google-subject-b', email: 'a@example.test', emailVerified: true }],
-    ['google-c', { issuer: 'https://accounts.google.com', subject: 'google-subject-c', email: 'c@example.test', emailVerified: true }],
+    ['google-a', { issuer: 'https://accounts.google.com', subject: 'google-subject-a', email: 'a@example.test', emailVerified: true, name: 'Toko Uji' }],
+    ['google-b', { issuer: 'https://accounts.google.com', subject: 'google-subject-b', email: 'a@example.test', emailVerified: true, name: 'Toko Lain' }],
+    ['google-c', { issuer: 'https://accounts.google.com', subject: 'google-subject-c', email: 'c@example.test', emailVerified: true, name: '' }],
     ['invalid', null],
   ]);
   const ctx = await serverFor(identities);
   try {
-    const created = await call(ctx.base, '/v1/auth/google', { idToken: 'google-a', businessName: ' Toko Uji ' });
+    const created = await call(ctx.base, '/v1/auth/google', { idToken: 'google-a' });
     assert.equal(created.status, 201);
     assert.equal(created.body.businessName, 'Toko Uji');
     const wallets = await ctx.store.list((await ctx.store.accountByEmail('a@example.test')).id, 'wallet');
@@ -123,7 +123,7 @@ test('Google sign-in creates one account, rejects email collisions, and reuses l
     const signedIn = await call(ctx.base, '/v1/auth/google', { idToken: 'google-a' });
     assert.equal(signedIn.status, 200);
     assert.equal(signedIn.body.businessName, 'Toko Uji');
-    const collision = await call(ctx.base, '/v1/auth/google', { idToken: 'google-b', businessName: 'Usaha Lain' });
+    const collision = await call(ctx.base, '/v1/auth/google', { idToken: 'google-b' });
     assert.equal(collision.status, 409);
     assert.equal(collision.body.code, 'email_registered');
     const invalid = await call(ctx.base, '/v1/auth/google', { idToken: 'invalid' });

@@ -90,3 +90,55 @@ export function validateStructuredFields(result, lines) {
   if (!hasField(lines, 'Tanggal: ')) fields.paidOn = '';
   return fields;
 }
+
+// Hasil vision langsung tidak memiliki baris OCR pembanding. Terima hanya
+// bidang kontrak, batasi panjang, dan kosongkan nilai yang meragukan.
+export function validateStructuredCandidate(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)
+      || (result.amount !== null && !Number.isSafeInteger(result.amount))
+      || (result.paidOn !== null && typeof result.paidOn !== 'string')
+      || (result.payerName !== null && typeof result.payerName !== 'string')
+      || (result.reference !== null && typeof result.reference !== 'string')) {
+    throw new ReceiptError('STRUCTURE');
+  }
+  const amount = result.amount ?? 0;
+  if (amount < 0) throw new ReceiptError('STRUCTURE');
+  const paidOn = result.paidOn?.trim() ?? '';
+  const payer = result.payerName?.trim() ?? '';
+  const reference = result.reference?.trim() ?? '';
+  if ([payer, reference].some((value) => value.includes('\0') || [...value].length > 120)) {
+    throw new ReceiptError('STRUCTURE');
+  }
+  return {
+    amount,
+    paidOn: validDate(paidOn) ? paidOn : '',
+    payerName: payerPattern.test(payer) ? payer : '',
+    reference: referencePattern.test(reference) ? reference : '',
+    note: '',
+  };
+}
+
+export function validateField(field, value) {
+  if (value === null && ['amount', 'paidOn', 'payerName', 'reference'].includes(field)) return null;
+  const candidate = { amount: 0, paidOn: '', payerName: '', reference: '' };
+  if (field === 'amount') {
+    candidate.amount = value;
+  } else if (field === 'paidOn') {
+    candidate.paidOn = typeof value === 'string' ? value.trim() : '';
+  } else if (field === 'payerName' || field === 'reference') {
+    candidate[field] = typeof value === 'string' ? value.trim() : '';
+  } else {
+    throw new ReceiptError('STRUCTURE');
+  }
+  if (field === 'amount') {
+    if (!Number.isSafeInteger(value) || value <= 0) throw new ReceiptError('STRUCTURE');
+    return value;
+  }
+  if (field === 'paidOn') {
+    if (!validDate(candidate.paidOn)) throw new ReceiptError('STRUCTURE');
+    return candidate.paidOn;
+  }
+  const pattern = field === 'payerName' ? payerPattern : referencePattern;
+  if (!pattern.test(candidate[field]) || candidate[field].includes('\0')) throw new ReceiptError('STRUCTURE');
+  return candidate[field];
+}

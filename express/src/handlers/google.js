@@ -229,7 +229,6 @@ export function googleHandlers(app) {
 
   async function signIn(req, res) {
     const idToken = text(req.body?.idToken).trim();
-    const business = text(req.body?.businessName).trim();
     if (!idToken || Buffer.byteLength(idToken, 'utf8') > 8192) {
       return res.status(400).json({ code: 'google_input_invalid', message: 'Data masuk Google tidak valid.' });
     }
@@ -242,12 +241,13 @@ export function googleHandlers(app) {
         if (!isNotFound(error)) throw error;
         try {
           await app.store.accountByEmail(identity.email);
-          return res.status(409).json({ code: 'email_registered', message: 'Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.' });
+          return res.status(409).json({ code: 'email_registered', message: 'Email ini sudah terdaftar. Verifikasi kata sandi akun lama untuk menautkan Google.' });
         } catch (emailError) {
           if (!isNotFound(emailError)) throw emailError;
         }
+        const business = text(identity.name).trim();
         if (!business || [...business].length > 120) {
-          return res.status(400).json({ code: 'business_name_invalid', message: 'Isi nama usaha untuk mendaftar dengan Google.' });
+          return res.status(400).json({ code: 'business_name_invalid', message: 'Nama tampilan Google tidak tersedia atau terlalu panjang.' });
         }
         const id = newId();
         const pair = sessionTokens(app.secret, id, business);
@@ -268,7 +268,7 @@ export function googleHandlers(app) {
       return res.status(200).json(pair);
     } catch (error) {
       if (error.code === 'CONFLICT') {
-        return res.status(409).json({ code: 'email_registered', message: 'Email ini sudah terdaftar. Masuk dengan kata sandi, lalu tautkan Google dari layar akun.' });
+        return res.status(409).json({ code: 'email_registered', message: 'Email ini sudah terdaftar. Verifikasi kata sandi akun lama untuk menautkan Google.' });
       }
       return failure(res, error);
     }
@@ -294,7 +294,7 @@ export function googleHandlers(app) {
       return res.status(401).json({ code: 'credentials_invalid', message: 'Email atau kata sandi salah.' });
     }
     if (account.email !== identity.email) {
-      return res.status(409).json({ code: 'google_email_mismatch', message: 'Email Google berbeda dengan email akun RekapTF. Masuk memakai email akun itu.' });
+      return res.status(409).json({ code: 'google_email_mismatch', message: 'Pilih akun Google dengan email yang sama dengan akun RekapTF lama.' });
     }
     try { await app.store.linkGoogleIdentity(account.id, identity.issuer, identity.subject, identity.email); }
     catch (error) {
