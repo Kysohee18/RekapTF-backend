@@ -3,6 +3,39 @@
 API RekapTF berjalan di Node.js 24 dengan Express dan PostgreSQL. Akun baru hanya melalui Google Sign-In; akun lama tetap dapat masuk dengan kata sandi untuk penautan Google.
 Kode aplikasi, konfigurasi, dan pengujian ada di [express/](express/).
 
+[Repositori Android RekapTF](https://github.com/Kysohee18/0046_RekapTF)
+
+## Cakupan
+
+- Mengelola akun dan sesi, termasuk autentikasi Google serta penautan akun lama.
+- Menyimpan transaksi pemasukan manual, draf bukti, dan transaksi hasil konfirmasi.
+- Menyediakan kategori, dompet, riwayat transaksi, rekap, dan statistik sesuai kontrak API.
+- Menyediakan endpoint draf terstruktur tanpa AI, pembacaan crop bidang, dan fallback gambar untuk integrasi ML Kit Android dengan DeepSeek.
+
+## Swagger dan OpenAPI
+
+[Swagger Azure staging](https://rekaptf-staging.kindmeadow-31f2a131.indonesiacentral.azurecontainerapps.io/docs) melayani dokumentasi interaktif dari backend staging. [Laporan QA](testing-qa/hasil-uji-azure-staging.md) mencatat pemeriksaan HTTPS.
+
+Swagger UI lokal tersedia di `http://127.0.0.1:8080/docs`; spesifikasinya tersedia di `http://127.0.0.1:8080/openapi.json`. Jalankan hanya di mesin pengembangan dan gunakan data demo sintetis. Petunjuk menjalankan dan mencoba endpoint ada pada bagian [Swagger UI dan OpenAPI](#swagger-ui-dan-openapi).
+
+## Teknologi
+
+Node.js 24, Express, PostgreSQL, dan OpenAPI 3.0.3. PostgreSQL staging disediakan Neon; API staging berjalan di Azure Container Apps.
+
+## Dokumentasi
+
+| Kebutuhan | Rujukan |
+|---|---|
+| Endpoint dan skema request/response | [Kontrak API](docs/kontrak-api.md) · [OpenAPI JSON](docs/openapi.json) |
+| Konfigurasi lokal | [Contoh environment](express/.env.example) |
+| Struktur dan handoff backend | [Serah terima Express](express/docs/serah-terima-express.md) · [Laporan QA Lead](express/docs/laporan-qa-lead.md) |
+| Menjalankan Swagger UI | [Panduan Swagger lokal](#swagger-ui-dan-openapi) |
+| Deploy staging | [Runbook Azure Container Apps dan Neon](#azure-container-apps-dan-neon-staging) |
+
+## Progres sprint
+
+Lihat [indeks progres mingguan](docs/reports/sprints/README.md), [log harian](docs/reports/progress/PROGRESS_DAILY.md), dan [bukti uji Azure staging](testing-qa/hasil-uji-azure-staging.md).
+
 ## Pengembangan lokal
 
 ```powershell
@@ -28,6 +61,38 @@ Untuk menjalankan konfigurasi dari berkas lokal `.env`, gunakan
 | `REKAP_LOCAL_OCR` | Build Android memakai ML Kit secara lokal; bidang valid tidak memanggil AI. Potongan bidang/gambar utuh memakai DeepSeek vision |
 
 ## Pengujian dan image
+
+### Swagger UI dan OpenAPI
+
+[Spesifikasi OpenAPI 3.0.3](docs/openapi.json) mendeskripsikan rute Express,
+autentikasi Bearer, payload JSON/multipart, contoh, dan respons HTTP. Lihat juga
+[ringkasan kontrak API](docs/kontrak-api.md).
+
+Jalankan dari root repo setelah `npm ci` di direktori `express`:
+
+```powershell
+node express/scripts/swagger.js
+```
+
+Buka [Swagger UI lokal](http://127.0.0.1:8080/docs) atau
+[JSON OpenAPI lokal](http://127.0.0.1:8080/openapi.json). UI memuat aset Swagger
+dari jsDelivr. Hentikan `npm start` dahulu jika port 8080 sedang dipakai.
+Server dokumentasi hanya mengikat loopback dan memakai data demo dalam memori.
+
+1. Jalankan `GET /health`. Mode lokal mengembalikan `200`, `mode: demo`, dan `storage: memory`.
+2. Jalankan `GET /v1/account` tanpa token untuk melihat `401`.
+3. Jalankan `POST /v1/auth/login` dengan akun demo
+   `swagger@example.test` dan kata sandi `rekaptf-demo-only`. Salin
+   `accessToken` ke **Authorize**, lalu ulangi `GET /v1/account` untuk melihat `200`.
+4. Kirim `{"amount":125000,"paidOn":"2026-12-05"}` ke
+   `POST /v1/drafts/structured`. Respons `201` berisi draf yang bisa dibaca
+   melalui `GET /v1/drafts/{id}`.
+
+Gunakan prosedur rilis staging untuk membuktikan autentikasi Google, persistensi
+Neon, dan DeepSeek dengan akun uji. Catat SHA image/API serta hasilnya. UI demo
+lokal hanya memakai data sintetis.
+
+### Uji otomatis backend
 
 ```powershell
 cd express
